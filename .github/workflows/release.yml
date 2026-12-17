@@ -1,0 +1,111 @@
+name: Release Windows Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag versi rilis (contoh: v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Release Windows (amd64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
+          $goBin = "$(go env GOPATH)\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $goBin
+
+      - name: Install & Build Frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+
+      - name: Run Go Unit Tests
+        run: go test -v ./...
+
+      - name: Resolve Release Tag
+        id: meta
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '${{ inputs.tag }}' }
+          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'v0.1.0' }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$tag"
+
+      - name: Build Portable EXE & Package ZIP
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          wails build -platform windows/amd64
+          New-Item -ItemType Directory -Force -Path "dist-release" | Out-Null
+          Compress-Archive -Path "build\bin\sistem-pencatatan.exe" -DestinationPath "dist-release\sistem-pencatatan-$tag-windows-amd64-portable.zip" -Force
+
+      - name: Build NSIS Installer (if makensis available)
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $nsis = Get-Command makensis -ErrorAction SilentlyContinue
+          if ($null -ne $nsis) {
+            wails build -platform windows/amd64 -nsis
+            $installer = Get-ChildItem -Path "build\bin" -Filter "*-installer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -ne $installer) {
+              Copy-Item -Path $installer.FullName -Destination "dist-release\sistem-pencatatan-$tag-windows-amd64-installer.exe" -Force
+            }
+          } else {
+            Write-Host "makensis tidak tersedia, melewati build installer NSIS."
+          }
+
+      - name: Generate SHA256 Checksums
+        run: |
+          $lines = Get-ChildItem -Path "dist-release" -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          $lines | Set-Content -Path "dist-release\SHA256SUMS.txt" -Encoding UTF8
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Sistem Pencatatan Akademik ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          files: dist-release/*
+          body: |
+            ## Paket Aplikasi Desktop Windows 11 (${{ steps.meta.outputs.tag }})
+
+            ### Cara Menggunakan Versi Portable (`.zip` - Paling Praktis untuk Kirim via WhatsApp)
+            1. Unduh file `sistem-pencatatan-${{ steps.meta.outputs.tag }}-windows-amd64-portable.zip`.
+            2. Klik kanan file `.zip` -> **Extract All...**.
+            3. Buka hasil ekstrak dan klik ganda `sistem-pencatatan.exe`.
+            4. Jika muncul peringatan **Windows protected your PC (SmartScreen)** saat pertama kali dijalankan, klik **More info** -> **Run anyway**.
+
+            ### Cara Menggunakan Versi Installer (Jika Tersedia)
+            1. Unduh `sistem-pencatatan-${{ steps.meta.outputs.tag }}-windows-amd64-installer.exe` dan jalankan wizard instalasi.
+            2. Aplikasi akan tersedia di Start Menu / Desktop.
+
+            > **Catatan Data Lokal:** Database SQLite disimpan otomatis di `%LocalAppData%\SistemPencatatanAkademik\pencatatan.db`. Gunakan fitur **Backup & Restore** di menu Pengaturan untuk memindahkan data antar laptop.

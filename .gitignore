@@ -1,0 +1,18 @@
+# Dependencies & build outputs
+frontend/node_modules/
+frontend/dist/*
+!frontend/dist/.gitkeep
+build/bin/
+dist-release/
+
+# Local SQLite database & backups
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Archives, logs, env
+*.zip
+*.log
+.env
+.env.local
