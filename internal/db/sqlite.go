@@ -70,7 +70,7 @@ func (s *Store) migrate() error {
 	schema := `
 	CREATE TABLE IF NOT EXISTS app_settings (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
-		travel_buffer_minutes INTEGER NOT NULL DEFAULT 60,
+		travel_buffer_minutes INTEGER NOT NULL DEFAULT 30,
 		default_weekly_target INTEGER NOT NULL DEFAULT 3,
 		default_contract_min_sessions INTEGER NOT NULL DEFAULT 24,
 		wa_tutor_template TEXT NOT NULL,
@@ -227,7 +227,7 @@ func (s *Store) migrate() error {
 		INSERT OR IGNORE INTO app_settings (
 			id, travel_buffer_minutes, default_weekly_target, default_contract_min_sessions,
 			wa_tutor_template, wa_class_template, wa_ask_request_template, backup_dir
-		) VALUES (1, 60, 3, 24, ?, ?, ?, '')
+		) VALUES (1, 30, 3, 24, ?, ?, ?, '')
 	`, defaultTutorTpl, defaultClassTpl, defaultAskTpl)
 	return err
 }
@@ -276,13 +276,16 @@ func (s *Store) GetSettings() (models.AppSettings, error) {
 		&cfg.WaAskRequestTemplate,
 		&cfg.BackupDir,
 	)
+	if err == nil && cfg.TravelBufferMinutes < scheduler.MinTravelBufferMinutes {
+		cfg.TravelBufferMinutes = scheduler.MinTravelBufferMinutes
+	}
 	return cfg, err
 }
 
 // SaveSettings updates AppSettings.
 func (s *Store) SaveSettings(cfg models.AppSettings) error {
-	if cfg.TravelBufferMinutes < 0 {
-		cfg.TravelBufferMinutes = 0
+	if cfg.TravelBufferMinutes < scheduler.MinTravelBufferMinutes {
+		cfg.TravelBufferMinutes = scheduler.MinTravelBufferMinutes
 	}
 	if cfg.DefaultWeeklyTarget <= 0 {
 		cfg.DefaultWeeklyTarget = 3

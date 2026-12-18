@@ -4,16 +4,18 @@ interface StatusBadgeProps {
 }
 
 const toneClasses: Record<StatusBadgeProps['tone'], string> = {
-  neutral: 'border-line bg-paper text-muted',
-  success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  warning: 'border-amber-200 bg-amber-50 text-amber-800',
-  danger: 'border-red-200 bg-red-50 text-red-800',
-  brand: 'border-teal-200 bg-brand-soft text-brand'
+  neutral: 'border-rule bg-paper-2 text-ink-2',
+  success: 'border-ok-rule bg-ok-soft text-ok-ink',
+  warning: 'border-warn-rule bg-warn-soft text-warn-ink',
+  danger: 'border-danger-rule bg-danger-soft text-danger-ink',
+  brand: 'border-ok-rule bg-accent-soft text-ok-ink'
 }
 
 export function StatusBadge({ label, tone }: StatusBadgeProps) {
   return (
-    <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${toneClasses[tone]}`}>
+    <span
+      className={`inline-flex items-center whitespace-nowrap rounded-pill border px-2.5 py-0.5 text-xs font-medium ${toneClasses[tone]}`}
+    >
       {label}
     </span>
   )

@@ -10,6 +10,13 @@ import (
 	"sistem-pencatatan/internal/models"
 )
 
+const (
+	// MinTravelBufferMinutes is the mandatory minimum travel gap between Kebumen and Gombong.
+	MinTravelBufferMinutes = 30
+	// MaxEfficientIdleGapMinutes warns when a tutor waits too long between Kebumen and Gombong on the same day.
+	MaxEfficientIdleGapMinutes = 120
+)
+
 // ParseMinutes converts HH:MM to minutes since midnight.
 func ParseMinutes(hhmm string) (int, error) {
 	parts := strings.Split(strings.TrimSpace(hhmm), ":")
@@ -27,7 +34,8 @@ func ParseMinutes(hhmm string) (int, error) {
 	return h*60 + m, nil
 }
 
-// CheckKebumenConflict evaluates whether a proposed session overlaps or violates travel buffer with Kebumen schedules.
+// CheckKebumenConflict evaluates whether a proposed session overlaps, violates the >=30m travel buffer,
+// or creates an inefficient long idle gap (>120m) with Kebumen schedules.
 func CheckKebumenConflict(
 	kebumen []models.KebumenSchedule,
 	tutorID int64,
@@ -40,6 +48,11 @@ func CheckKebumenConflict(
 	eMin, err2 := ParseMinutes(endTime)
 	if err1 != nil || err2 != nil || eMin <= sMin {
 		return "NONE", ""
+	}
+
+	effectiveBuffer := travelBufferMinutes
+	if effectiveBuffer < MinTravelBufferMinutes {
+		effectiveBuffer = MinTravelBufferMinutes
 	}
 
 	worstLevel := "NONE"
@@ -66,18 +79,21 @@ func CheckKebumenConflict(
 			continue
 		}
 
-		// Check gap against travelBufferMinutes
+		// Bidirectional gap check against effectiveBuffer (>= 30m) and efficiency ceiling (<= 120m)
 		var gap int
 		if eMin <= ksMin {
 			gap = ksMin - eMin
 		} else if keMin <= sMin {
 			gap = sMin - keMin
 		}
-		if gap < travelBufferMinutes {
+		if gap < effectiveBuffer {
+			worstLevel = "HARD_BLOCK"
+			details = append(details, fmt.Sprintf("Melanggar buffer perjalanan minimal %d menit antara Kebumen (%s-%s) dan Gombong (jeda hanya %d menit)", effectiveBuffer, k.StartTime, k.EndTime, gap))
+		} else if gap > MaxEfficientIdleGapMinutes {
 			if worstLevel != "HARD_BLOCK" {
 				worstLevel = "BUFFER_WARNING"
 			}
-			details = append(details, fmt.Sprintf("Jeda perjalanan dari/ke Kebumen (%s-%s) hanya %d menit (< buffer %d menit)", k.StartTime, k.EndTime, gap, travelBufferMinutes))
+			details = append(details, fmt.Sprintf("Jeda kosong antar-cabang Kebumen (%s-%s) dan Gombong terlalu lama (%d menit). Pertimbangkan slot lebih berdekatan agar transisi tentor efisien.", k.StartTime, k.EndTime, gap))
 		}
 	}
 
@@ -387,7 +403,11 @@ func ComputeWeeklyCompliance(
 
 			status := "PAS"
 			if isExempt {
-				status = "DIKECUALIKAN"
+				if count < target {
+					status = "PERLU_RESCHEDULE"
+				} else if count > target {
+					status = "LEBIH"
+				}
 			} else if count < target {
 				status = "KURANG"
 			} else if count > target {
@@ -563,4 +583,204 @@ func ComputeTutorWorkloads(
 	}
 
 	return items, contractAvg, freelanceAvg, priorityAlert
+}
+
+// ComputeBranchComparison compares Gombong (local) vs Kebumen (parent) monthly schedules per tutor and date.
+func ComputeBranchComparison(
+	monthYear string,
+	tutors []models.Tutor,
+	gombongSessions []models.ScheduleSession,
+	kebumenSchedules []models.KebumenSchedule,
+	travelBufferMinutes int,
+) models.BranchComparisonSummary {
+	effectiveBuffer := travelBufferMinutes
+	if effectiveBuffer < MinTravelBufferMinutes {
+		effectiveBuffer = MinTravelBufferMinutes
+	}
+
+	tutorByID := map[int64]models.Tutor{}
+	for _, t := range tutors {
+		tutorByID[t.ID] = t
+	}
+
+	type dtKey struct {
+		date    string
+		tutorID int64
+	}
+
+	gByKey := map[dtKey][]models.ScheduleSession{}
+	kByKey := map[dtKey][]models.KebumenSchedule{}
+	allKeys := map[dtKey]bool{}
+
+	totalGombong := 0
+	for _, s := range gombongSessions {
+		if s.ExecutionStatus == "CANCELLED" || s.ExecutionStatus == "RESCHEDULED" {
+			continue
+		}
+		totalGombong++
+		k := dtKey{date: s.Date, tutorID: s.TutorID}
+		gByKey[k] = append(gByKey[k], s)
+		allKeys[k] = true
+	}
+
+	for _, kb := range kebumenSchedules {
+		k := dtKey{date: kb.Date, tutorID: kb.TutorID}
+		kByKey[k] = append(kByKey[k], kb)
+		allKeys[k] = true
+	}
+
+	summary := models.BranchComparisonSummary{
+		MonthYear:            monthYear,
+		TravelBufferMinutes:  effectiveBuffer,
+		TotalGombongSessions: totalGombong,
+		TotalKebumenSessions: len(kebumenSchedules),
+	}
+
+	for key := range allKeys {
+		gs := gByKey[key]
+		ks := kByKey[key]
+
+		tName := ""
+		tEmp := ""
+		if t, ok := tutorByID[key.tutorID]; ok {
+			tName = t.Name
+			tEmp = t.EmploymentType
+		} else if len(gs) > 0 {
+			tName = gs[0].TutorName
+			tEmp = gs[0].TutorEmploymentType
+		} else if len(ks) > 0 {
+			tName = ks[0].TutorName
+		}
+
+		if len(gs) > 0 && len(ks) > 0 {
+			summary.CrossBranchDays++
+			for _, g := range gs {
+				gStart, gErr1 := ParseMinutes(g.StartTime)
+				gEnd, gErr2 := ParseMinutes(g.EndTime)
+				gDetail := fmt.Sprintf("%s (%s) - %s", g.ClassName, g.SubjectCode, g.RoomName)
+
+				for _, kb := range ks {
+					kStart, kErr1 := ParseMinutes(kb.StartTime)
+					kEnd, kErr2 := ParseMinutes(kb.EndTime)
+					kDetail := kb.Notes
+					if kDetail == "" {
+						kDetail = "Jadwal Kebumen"
+					}
+
+					gap := -1
+					status := "SAFE_TRANSITION"
+					detail := ""
+
+					if gErr1 == nil && gErr2 == nil && kErr1 == nil && kErr2 == nil {
+						if gStart < kEnd && kStart < gEnd {
+							status = "HARD_BLOCK"
+							detail = "Bentrok langsung antara Kebumen dan Gombong"
+							summary.ConflictCount++
+						} else {
+							if gEnd <= kStart {
+								gap = kStart - gEnd
+							} else {
+								gap = gStart - kEnd
+							}
+							if gap < effectiveBuffer {
+								status = "HARD_BLOCK"
+								detail = fmt.Sprintf("Jeda hanya %d menit (< buffer minimal %d menit)", gap, effectiveBuffer)
+								summary.ConflictCount++
+							} else if gap > MaxEfficientIdleGapMinutes {
+								status = "BUFFER_WARNING"
+								detail = fmt.Sprintf("Jeda kosong %d menit (> %d menit, kurang efisien)", gap, MaxEfficientIdleGapMinutes)
+								summary.LongGapCount++
+							} else {
+								status = "SAFE_TRANSITION"
+								detail = fmt.Sprintf("Transisi aman dan efisien (jeda %d menit)", gap)
+								summary.SafeTransitionCount++
+							}
+						}
+					}
+
+					summary.Rows = append(summary.Rows, models.BranchComparisonRow{
+						Date:           key.date,
+						TutorID:        key.tutorID,
+						TutorName:      tName,
+						EmploymentType: tEmp,
+						GombongTime:    fmt.Sprintf("%s-%s", g.StartTime, g.EndTime),
+						GombongDetail:  gDetail,
+						KebumenTime:    fmt.Sprintf("%s-%s", kb.StartTime, kb.EndTime),
+						KebumenDetail:  kDetail,
+						GapMinutes:     gap,
+						Status:         status,
+						StatusDetail:   detail,
+					})
+				}
+			}
+			continue
+		}
+
+		for _, g := range gs {
+			summary.Rows = append(summary.Rows, models.BranchComparisonRow{
+				Date:           key.date,
+				TutorID:        key.tutorID,
+				TutorName:      tName,
+				EmploymentType: tEmp,
+				GombongTime:    fmt.Sprintf("%s-%s", g.StartTime, g.EndTime),
+				GombongDetail:  fmt.Sprintf("%s (%s) - %s", g.ClassName, g.SubjectCode, g.RoomName),
+				KebumenTime:    "-",
+				KebumenDetail:  "Tidak ada sesi Kebumen",
+				GapMinutes:     -1,
+				Status:         "GOMBONG_ONLY",
+				StatusDetail:   "Hanya mengajar di Gombong",
+			})
+		}
+
+		for _, kb := range ks {
+			kDetail := kb.Notes
+			if kDetail == "" {
+				kDetail = "Jadwal Kebumen"
+			}
+			summary.Rows = append(summary.Rows, models.BranchComparisonRow{
+				Date:           key.date,
+				TutorID:        key.tutorID,
+				TutorName:      tName,
+				EmploymentType: tEmp,
+				GombongTime:    "-",
+				GombongDetail:  "Tidak ada sesi Gombong",
+				KebumenTime:    fmt.Sprintf("%s-%s", kb.StartTime, kb.EndTime),
+				KebumenDetail:  kDetail,
+				GapMinutes:     -1,
+				Status:         "KEBUMEN_ONLY",
+				StatusDetail:   "Hanya mengajar di Kebumen",
+			})
+		}
+	}
+
+	severityRank := func(st string) int {
+		switch st {
+		case "HARD_BLOCK":
+			return 0
+		case "BUFFER_WARNING":
+			return 1
+		case "SAFE_TRANSITION":
+			return 2
+		case "GOMBONG_ONLY":
+			return 3
+		default:
+			return 4
+		}
+	}
+
+	sort.Slice(summary.Rows, func(i, j int) bool {
+		if summary.Rows[i].Date != summary.Rows[j].Date {
+			return summary.Rows[i].Date < summary.Rows[j].Date
+		}
+		ri, rj := severityRank(summary.Rows[i].Status), severityRank(summary.Rows[j].Status)
+		if ri != rj {
+			return ri < rj
+		}
+		if summary.Rows[i].TutorName != summary.Rows[j].TutorName {
+			return summary.Rows[i].TutorName < summary.Rows[j].TutorName
+		}
+		return summary.Rows[i].GombongTime < summary.Rows[j].GombongTime
+	})
+
+	return summary
 }

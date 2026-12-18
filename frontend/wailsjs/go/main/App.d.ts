@@ -32,11 +32,17 @@ export function DeleteTutor(arg1:number):Promise<void>;
 
 export function DownloadKebumenTemplateDialog():Promise<string>;
 
+export function DownloadStandardScheduleTemplateDialog():Promise<string>;
+
+export function ExportBranchComparisonDialog(arg1:string):Promise<string>;
+
 export function ExportMonthlyReportDialog(arg1:string):Promise<string>;
 
 export function GetAskRequestMessage(arg1:number):Promise<models.DailyShareItem>;
 
 export function GetAuditLogs():Promise<Array<models.AuditLog>>;
+
+export function GetBranchComparison(arg1:string):Promise<models.BranchComparisonSummary>;
 
 export function GetClasses():Promise<Array<models.ClassGroup>>;
 
@@ -69,6 +75,8 @@ export function GetTutors():Promise<Array<models.Tutor>>;
 export function ImportKebumenFileDialog():Promise<models.ImportResult>;
 
 export function ImportRequestsCSVDialog():Promise<models.ImportResult>;
+
+export function ImportStandardScheduleDialog(arg1:string,arg2:string):Promise<models.ImportResult>;
 
 export function MarkShareStatus(arg1:models.DailyShareItem,arg2:string,arg3:string):Promise<void>;
 

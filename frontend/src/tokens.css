@@ -1,0 +1,119 @@
+:root {
+  color-scheme: light;
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+  --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem;
+  --text-display: 1.728rem;
+  --text-section: 1.15rem;
+  --text-title: 1rem;
+  --text-lead: 1rem;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  --container: 1400px;
+  --gutter: 32px;
+  --gap-columns: 24px;
+  --section-gap-s: 48px;
+  --section-gap: 64px;
+  --section-gap-l: 96px;
+
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+
+  /* Dose palette: warm morning paper, green-black ink, pharmacy green signal */
+  --color-paper: oklch(97.6% 0.011 88);
+  --color-paper-2: oklch(95.8% 0.016 155);
+  --color-paper-3: oklch(92.4% 0.026 158);
+  --color-surface: oklch(99.2% 0.005 88);
+  --color-print-paper: oklch(99.5% 0.003 88);
+
+  --color-ink: oklch(21% 0.025 170);
+  --color-ink-2: oklch(31% 0.02 170);
+  --color-muted: oklch(43.5% 0.024 165);
+  --color-rule: oklch(86.5% 0.02 145);
+  --color-rule-strong: oklch(76% 0.024 148);
+
+  --color-accent: oklch(43.5% 0.118 160);
+  --color-accent-deep: oklch(36.5% 0.105 162);
+  --color-accent-soft: oklch(90.5% 0.062 160);
+  --color-accent-ink: oklch(99% 0.006 160);
+  --color-focus: oklch(43% 0.13 160);
+
+  /* Semantic status tokens harmonized with Dose */
+  --color-success: oklch(43.5% 0.118 160);
+  --color-error: oklch(47% 0.135 28);
+
+  --color-ok: oklch(43.5% 0.115 160);
+  --color-ok-soft: oklch(93.5% 0.042 160);
+  --color-ok-rule: oklch(78% 0.068 160);
+  --color-ok-ink: oklch(27% 0.075 162);
+
+  --color-warn: oklch(49% 0.112 72);
+  --color-warn-soft: oklch(94.5% 0.04 82);
+  --color-warn-rule: oklch(79% 0.072 76);
+  --color-warn-ink: oklch(32% 0.085 68);
+
+  --color-danger: oklch(47% 0.135 28);
+  --color-danger-soft: oklch(94.5% 0.032 30);
+  --color-danger-rule: oklch(78% 0.076 28);
+  --color-danger-ink: oklch(32% 0.105 26);
+
+  --color-scrim: oklch(21% 0.025 170 / 0.44);
+
+  --p-mon: oklch(85% 0.052 22);
+  --p-tue: oklch(87.5% 0.058 64);
+  --p-wed: oklch(91.5% 0.064 98);
+  --p-thu: oklch(86.5% 0.075 160);
+  --p-fri: oklch(87% 0.048 210);
+  --p-sat: oklch(84% 0.045 270);
+  --p-sun: oklch(84% 0.048 322);
+  --light: oklch(99.4% 0.016 84);
+  --glint: oklch(99.6% 0.004 88);
+
+  --font-display: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "DM Mono", ui-monospace, monospace;
+
+  --radius-card: 14px;
+  --radius-input: 10px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+
+  --shadow-card: 0 1px 2px oklch(30% 0.03 165 / 0.06), 0 12px 28px -18px oklch(36% 0.06 165 / 0.22);
+  --shadow-lift: 0 2px 4px oklch(30% 0.03 165 / 0.09), 0 20px 44px -18px oklch(34% 0.06 165 / 0.34);
+  --shadow-btn-primary: inset 0 1px 0 oklch(99% 0.01 160 / 0.22), 0 0 0 1px var(--color-accent-deep), 0 2px 0 var(--color-accent-deep);
+  --shadow-btn-secondary: inset 0 1px 0 var(--glint), 0 0 0 1px var(--color-rule-strong), 0 2px 0 var(--color-rule);
+  --shadow-btn-danger: inset 0 1px 0 oklch(99% 0.01 30 / 0.2), 0 0 0 1px var(--color-danger-ink), 0 2px 0 var(--color-danger-ink);
+
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.16 0 0 0 0 0.22 0 0 0 0 0.19 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+
+  --tracking-display: -0.025em;
+  --display-weight: 700;
+}

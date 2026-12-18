@@ -189,7 +189,7 @@ type WeeklyComplianceItem struct {
 	WeekEnd        string `json:"weekEnd"`
 	ScheduledCount int    `json:"scheduledCount"`
 	TargetCount    int    `json:"targetCount"`
-	Status         string `json:"status"` // KURANG | PAS | LEBIH | DIKECUALIKAN
+	Status         string `json:"status"` // KURANG | PAS | LEBIH | PERLU_RESCHEDULE | DIKECUALIKAN
 	IsExempt       bool   `json:"isExempt"`
 	ExemptReason   string `json:"exemptReason"`
 }
@@ -300,4 +300,32 @@ type ImportResult struct {
 	ImportedCount int      `json:"importedCount"`
 	SkippedCount  int      `json:"skippedCount"`
 	Warnings      []string `json:"warnings"`
+}
+
+// BranchComparisonRow compares Gombong (local) vs Kebumen (parent) schedules for one tutor on one date.
+type BranchComparisonRow struct {
+	Date           string `json:"date"`
+	TutorID        int64  `json:"tutorId"`
+	TutorName      string `json:"tutorName"`
+	EmploymentType string `json:"employmentType"`
+	GombongTime    string `json:"gombongTime"`
+	GombongDetail  string `json:"gombongDetail"`
+	KebumenTime    string `json:"kebumenTime"`
+	KebumenDetail  string `json:"kebumenDetail"`
+	GapMinutes     int    `json:"gapMinutes"` // -1 if N/A or direct overlap
+	Status         string `json:"status"`     // HARD_BLOCK | BUFFER_WARNING | SAFE_TRANSITION | GOMBONG_ONLY | KEBUMEN_ONLY
+	StatusDetail   string `json:"statusDetail"`
+}
+
+// BranchComparisonSummary aggregates monthly schedule comparison between Gombong and Kebumen.
+type BranchComparisonSummary struct {
+	MonthYear            string                `json:"monthYear"`
+	TravelBufferMinutes  int                   `json:"travelBufferMinutes"`
+	TotalGombongSessions int                   `json:"totalGombongSessions"`
+	TotalKebumenSessions int                   `json:"totalKebumenSessions"`
+	CrossBranchDays      int                   `json:"crossBranchDays"`
+	ConflictCount        int                   `json:"conflictCount"`
+	LongGapCount         int                   `json:"longGapCount"`
+	SafeTransitionCount  int                   `json:"safeTransitionCount"`
+	Rows                 []BranchComparisonRow `json:"rows"`
 }

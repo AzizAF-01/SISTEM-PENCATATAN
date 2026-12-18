@@ -16,3 +16,10 @@ data/
 *.log
 .env
 .env.local
+
+# Hallmark verification artifacts
+.hallmark/before/
+.hallmark/before.*
+.hallmark/shots/
+.hallmark/compare.html
+.hallmark/preflight.json

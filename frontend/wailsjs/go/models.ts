@@ -46,6 +46,84 @@ export namespace models {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
+	export class BranchComparisonRow {
+	    date: string;
+	    tutorId: number;
+	    tutorName: string;
+	    employmentType: string;
+	    gombongTime: string;
+	    gombongDetail: string;
+	    kebumenTime: string;
+	    kebumenDetail: string;
+	    gapMinutes: number;
+	    status: string;
+	    statusDetail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BranchComparisonRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.tutorId = source["tutorId"];
+	        this.tutorName = source["tutorName"];
+	        this.employmentType = source["employmentType"];
+	        this.gombongTime = source["gombongTime"];
+	        this.gombongDetail = source["gombongDetail"];
+	        this.kebumenTime = source["kebumenTime"];
+	        this.kebumenDetail = source["kebumenDetail"];
+	        this.gapMinutes = source["gapMinutes"];
+	        this.status = source["status"];
+	        this.statusDetail = source["statusDetail"];
+	    }
+	}
+	export class BranchComparisonSummary {
+	    monthYear: string;
+	    travelBufferMinutes: number;
+	    totalGombongSessions: number;
+	    totalKebumenSessions: number;
+	    crossBranchDays: number;
+	    conflictCount: number;
+	    longGapCount: number;
+	    safeTransitionCount: number;
+	    rows: BranchComparisonRow[];
+	
+	    static createFrom(source: any = {}) {
+	        return new BranchComparisonSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.monthYear = source["monthYear"];
+	        this.travelBufferMinutes = source["travelBufferMinutes"];
+	        this.totalGombongSessions = source["totalGombongSessions"];
+	        this.totalKebumenSessions = source["totalKebumenSessions"];
+	        this.crossBranchDays = source["crossBranchDays"];
+	        this.conflictCount = source["conflictCount"];
+	        this.longGapCount = source["longGapCount"];
+	        this.safeTransitionCount = source["safeTransitionCount"];
+	        this.rows = this.convertValues(source["rows"], BranchComparisonRow);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ScheduleSession {
 	    id: number;
 	    classGroupId: number;

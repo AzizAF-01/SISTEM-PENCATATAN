@@ -13,21 +13,39 @@ func TestCheckKebumenConflict_OverlapAndBuffer(t *testing.T) {
 	}
 
 	// Overlap case -> HARD_BLOCK
-	lvl, _ := CheckKebumenConflict(kebumen, 1, "2026-12-17", "16:00", "17:30", 60)
+	lvl, _ := CheckKebumenConflict(kebumen, 1, "2026-12-17", "16:00", "17:30", 30)
 	if lvl != "HARD_BLOCK" {
 		t.Fatalf("expected HARD_BLOCK for overlap, got %s", lvl)
 	}
 
-	// 30-minute gap (< 60 min buffer) -> BUFFER_WARNING
-	lvl2, _ := CheckKebumenConflict(kebumen, 2, "2026-12-17", "15:00", "16:30", 60)
-	if lvl2 != "BUFFER_WARNING" {
-		t.Fatalf("expected BUFFER_WARNING for 30m gap, got %s", lvl2)
+	// 20-minute gap (< 30m mandatory buffer, Kebumen -> Gombong) -> HARD_BLOCK
+	lvlShortAfter, _ := CheckKebumenConflict(kebumen, 2, "2026-12-17", "14:50", "16:20", 30)
+	if lvlShortAfter != "HARD_BLOCK" {
+		t.Fatalf("expected HARD_BLOCK for 20m gap after Kebumen, got %s", lvlShortAfter)
 	}
 
-	// 90-minute gap (>= 60 min buffer) -> NONE
-	lvl3, _ := CheckKebumenConflict(kebumen, 2, "2026-12-17", "16:00", "17:30", 60)
-	if lvl3 != "NONE" {
-		t.Fatalf("expected NONE for 90m gap, got %s", lvl3)
+	// 15-minute gap (< 30m mandatory buffer, Gombong -> Kebumen) -> HARD_BLOCK
+	lvlShortBefore, _ := CheckKebumenConflict(kebumen, 2, "2026-12-17", "11:15", "12:45", 30)
+	if lvlShortBefore != "HARD_BLOCK" {
+		t.Fatalf("expected HARD_BLOCK for 15m gap before Kebumen, got %s", lvlShortBefore)
+	}
+
+	// Exactly 30-minute gap (efficient transition) -> NONE
+	lvlSafe30, _ := CheckKebumenConflict(kebumen, 2, "2026-12-17", "15:00", "16:30", 30)
+	if lvlSafe30 != "NONE" {
+		t.Fatalf("expected NONE for 30m gap, got %s", lvlSafe30)
+	}
+
+	// 90-minute gap (30..120m safe & efficient) -> NONE
+	lvlSafe90, _ := CheckKebumenConflict(kebumen, 2, "2026-12-17", "16:00", "17:30", 30)
+	if lvlSafe90 != "NONE" {
+		t.Fatalf("expected NONE for 90m gap, got %s", lvlSafe90)
+	}
+
+	// 150-minute gap (> 120m long idle warning) -> BUFFER_WARNING
+	lvlLongGap, _ := CheckKebumenConflict(kebumen, 2, "2026-12-17", "17:00", "18:30", 30)
+	if lvlLongGap != "BUFFER_WARNING" {
+		t.Fatalf("expected BUFFER_WARNING for 150m gap, got %s", lvlLongGap)
 	}
 }
 
@@ -86,8 +104,20 @@ func TestComputeWeeklyCompliance_ThreePerWeekAndExemption(t *testing.T) {
 		t.Fatalf("expected week 2 KURANG (2), got %+v", items[1])
 	}
 	last := items[len(items)-1]
-	if last.WeekStart == "2026-12-28" && last.Status != "DIKECUALIKAN" {
-		t.Fatalf("expected week 2026-12-28 DIKECUALIKAN, got %+v", last)
+	if last.WeekStart == "2026-12-28" && last.Status != "PERLU_RESCHEDULE" {
+		t.Fatalf("expected week 2026-12-28 PERLU_RESCHEDULE when cut by holiday < 3x, got %+v", last)
+	}
+
+	// Add 3 replacement sessions in the holiday week -> quota fulfilled (PAS)
+	sessionsWithReplacement := append(sessions,
+		models.ScheduleSession{ID: 6, ClassGroupID: 1, Date: "2026-12-29", ExecutionStatus: "PLANNED"},
+		models.ScheduleSession{ID: 7, ClassGroupID: 1, Date: "2026-12-30", ExecutionStatus: "PLANNED"},
+		models.ScheduleSession{ID: 8, ClassGroupID: 1, Date: "2026-12-31", ExecutionStatus: "PLANNED"},
+	)
+	itemsAfter := ComputeWeeklyCompliance("2026-12", classes, sessionsWithReplacement, exemptions)
+	lastAfter := itemsAfter[len(itemsAfter)-1]
+	if lastAfter.WeekStart == "2026-12-28" && lastAfter.Status != "PAS" {
+		t.Fatalf("expected week 2026-12-28 PAS after replacement sessions added, got %+v", lastAfter)
 	}
 }
 
@@ -138,5 +168,37 @@ func TestComputeTutorWorkloads_FreelanceExceedsContractAlert(t *testing.T) {
 	}
 	if len(items) != 2 || !items[0].BelowMinTarget || !items[1].FreelanceAlert {
 		t.Fatalf("expected contract below min and freelance alert, got %+v", items)
+	}
+}
+
+func TestComputeBranchComparison(t *testing.T) {
+	tutors := []models.Tutor{
+		{ID: 1, Name: "Pak Budi", EmploymentType: "CONTRACT"},
+		{ID: 2, Name: "Bu Sari", EmploymentType: "CONTRACT"},
+		{ID: 3, Name: "Mas Dimas", EmploymentType: "FREELANCE"},
+	}
+	gombong := []models.ScheduleSession{
+		{TutorID: 1, TutorName: "Pak Budi", ClassName: "UTBK-1", SubjectCode: "PK", RoomName: "R-101", Date: "2026-12-17", StartTime: "16:00", EndTime: "17:30", ExecutionStatus: "PLANNED"},
+		{TutorID: 2, TutorName: "Bu Sari", ClassName: "UTBK-2", SubjectCode: "LBI", RoomName: "R-102", Date: "2026-12-17", StartTime: "15:00", EndTime: "16:30", ExecutionStatus: "PLANNED"},
+		{TutorID: 3, TutorName: "Mas Dimas", ClassName: "SMA-11", SubjectCode: "LBE", RoomName: "R-103", Date: "2026-12-18", StartTime: "18:00", EndTime: "19:30", ExecutionStatus: "PLANNED"},
+	}
+	kebumen := []models.KebumenSchedule{
+		{TutorID: 1, TutorName: "Pak Budi", Date: "2026-12-17", StartTime: "15:30", EndTime: "17:00", Notes: "Kebumen A"},
+		{TutorID: 2, TutorName: "Bu Sari", Date: "2026-12-17", StartTime: "13:00", EndTime: "14:30", Notes: "Kebumen B"},
+		{TutorID: 2, TutorName: "Bu Sari", Date: "2026-12-19", StartTime: "09:00", EndTime: "10:30", Notes: "Kebumen C"},
+	}
+
+	comp := ComputeBranchComparison("2026-12", tutors, gombong, kebumen, 30)
+	if comp.TravelBufferMinutes != 30 {
+		t.Fatalf("expected buffer 30m, got %d", comp.TravelBufferMinutes)
+	}
+	if comp.TotalGombongSessions != 3 || comp.TotalKebumenSessions != 3 {
+		t.Fatalf("unexpected totals: %+v", comp)
+	}
+	if comp.CrossBranchDays != 2 || comp.ConflictCount != 1 || comp.SafeTransitionCount != 1 {
+		t.Fatalf("expected 2 cross-branch days, 1 conflict, 1 safe transition, got %+v", comp)
+	}
+	if len(comp.Rows) != 4 {
+		t.Fatalf("expected 4 comparison rows, got %d", len(comp.Rows))
 	}
 }

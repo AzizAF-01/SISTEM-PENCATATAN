@@ -1,0 +1,31 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "Dose",
+  "axes": "light/grotesk-sans/chromatic-green",
+  "hero": "none",
+  "nav": "collapsible 8-destination sidebar",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "entry": "frontend/src/index.css",
+  "fingerprint": "app-screen|dose|light|grotesk-sans|chromatic-green|sidebar",
+  "sections": [
+   "Dashboard",
+   "DailySchedule",
+   "MonthlySchedule",
+   "KebumenSync",
+   "Requests",
+   "Events",
+   "MasterData",
+   "Settings"
+  ],
+  "signature": "Agenda Ledger & Dose WhatsApp Slips",
+  "waived": [],
+  "prompt": "offline desktop academic branch scheduling ledger with conflict checker, monthly quotas, tutor workload, and WhatsApp dispatch",
+  "date": "2026-12-18"
+ }
+]

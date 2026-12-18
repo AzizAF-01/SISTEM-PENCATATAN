@@ -166,7 +166,7 @@ func (s *Store) SeedDemoData() error {
 		notes   string
 	}{
 		{1, "2026-12-17", "15:30", "17:00", "IMPORT", "Kelas Kebumen UTBK-A (Bentrok dengan sesi 16:00)"},
-		{2, "2026-12-17", "13:00", "14:30", "IMPORT", "Kelas Kebumen B (Jeda mepet ke 15:00)"},
+		{2, "2026-12-17", "13:00", "14:30", "IMPORT", "Kelas Kebumen B (Transisi aman 30 menit ke 15:00)"},
 		{5, "2026-12-18", "09:00", "11:00", "MANUAL", "Kelas Kebumen C"},
 	}
 	for _, k := range kebumen {
@@ -205,7 +205,7 @@ func (s *Store) SeedDemoData() error {
 		{1, 3, 2, 1, "2026-12-19", "16:00", "17:30", "PUBLISHED", "PLANNED", "PPU Kalimat Efektif"},
 		// UTBK-2 in Week 3 (only 2x so far -> triggers < 3x warning!)
 		{2, 1, 4, 2, "2026-12-15", "18:30", "20:00", "PUBLISHED", "COMPLETED", "PK Dasar"},
-		{2, 5, 2, 2, "2026-12-17", "15:00", "16:30", "PUBLISHED", "PLANNED", "LBE Reading (Buffer warning Kebumen 30 menit)"},
+		{2, 5, 2, 2, "2026-12-17", "15:00", "16:30", "PUBLISHED", "PLANNED", "LBE Reading (Jeda 30 menit dari Kebumen)"},
 		// SMA-11A in Week 3 (only 1x so far)
 		{3, 6, 3, 3, "2026-12-17", "16:00", "17:30", "PUBLISHED", "PLANNED", "Fisika Dinamika"},
 		// Week 4: 2026-12-21..27

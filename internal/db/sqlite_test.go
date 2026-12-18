@@ -52,4 +52,28 @@ func TestSQLiteSeedAndKebumenBlock(t *testing.T) {
 	if val.Allowed {
 		t.Fatalf("expected overlapping session to be rejected")
 	}
+
+	// Verify default travel buffer is 30m and < 30m buffer violation is blocked
+	cfg, err := store.GetSettings()
+	if err != nil {
+		t.Fatalf("get settings failed: %v", err)
+	}
+	if cfg.TravelBufferMinutes != 30 {
+		t.Fatalf("expected default travel buffer 30m, got %d", cfg.TravelBufferMinutes)
+	}
+	valBuf, err := store.ValidateAndSaveSession(models.ScheduleSession{
+		ClassGroupID: 2,
+		SubjectID:    3,
+		TutorID:      2,
+		RoomID:       3,
+		Date:         "2026-12-17",
+		StartTime:    "14:45",
+		EndTime:      "16:15",
+	}, true)
+	if err != nil {
+		t.Fatalf("validate save buffer check error: %v", err)
+	}
+	if valBuf.Allowed || valBuf.KebumenLevel != "HARD_BLOCK" {
+		t.Fatalf("expected 15m gap (< 30m buffer) to be HARD_BLOCK, got %+v", valBuf)
+	}
 }

@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { getAppAPI } from '../api/client'
 import type { AppSettings, AuditLog } from '../types'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 
 export function SettingsPage() {
+  const baseId = useId()
   const [cfg, setCfg] = useState<AppSettings | null>(null)
   const [dbPath, setDbPath] = useState('')
   const [logs, setLogs] = useState<AuditLog[]>([])
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   const load = async () => {
     setError('')
@@ -79,153 +83,204 @@ export function SettingsPage() {
     await load()
   }
 
-  const handleReset = async () => {
-    await getAppAPI().ResetAllData()
-    setNotice('Seluruh data jadwal dan master berhasil dikosongkan.')
-    await load()
+  const confirmReset = async () => {
+    setResetting(true)
+    try {
+      await getAppAPI().ResetAllData()
+      setResetOpen(false)
+      setNotice('Seluruh data jadwal dan master berhasil dikosongkan.')
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengosongkan data.')
+    } finally {
+      setResetting(false)
+    }
   }
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-ink">Pengaturan, Backup & Riwayat Perubahan</h1>
-        <p className="mt-0.5 text-sm text-muted">
+        <h1 className="text-2xl font-bold text-ink">Pengaturan, Backup &amp; Riwayat Perubahan</h1>
+        <p className="mt-1 max-w-[65ch] text-sm text-muted">
           Sesuaikan durasi travel buffer Kebumen, template pesan WhatsApp, lokasi backup SQLite, dan pantau audit log lokal.
         </p>
       </div>
 
-      {error && <div className="rounded border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">{error}</div>}
-      {notice && <div className="rounded border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">{notice}</div>}
+      {error && (
+        <div className="rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink">
+          {notice}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {cfg && (
-          <form onSubmit={(e) => void handleSave(e)} className="rounded-lg border border-line bg-white p-4 space-y-3">
-            <h2 className="text-sm font-semibold text-ink">Parameter Aturan & Template WhatsApp</h2>
-            <div className="grid grid-cols-3 gap-3">
+          <form onSubmit={(e) => void handleSave(e)} className="surface-panel space-y-4 p-5">
+            <h2 className="text-base font-bold text-ink">Parameter Aturan &amp; Template WhatsApp</h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Travel Buffer Kebumen (menit)</label>
+                <label htmlFor={`${baseId}-buf`} className="mb-1 block text-xs font-medium text-muted">
+                  Travel Buffer Kebumen (min. 30 menit)
+                </label>
                 <input
+                  id={`${baseId}-buf`}
                   type="number"
-                  min={0}
+                  min={30}
                   max={180}
                   value={cfg.travelBufferMinutes}
                   onChange={(e) => setCfg({ ...cfg, travelBufferMinutes: Number(e.target.value) })}
-                  className="w-full rounded border border-line px-3 py-1.5 text-sm tabular-nums"
+                  className="field mono-figure"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Target Default / Minggu</label>
+                <label htmlFor={`${baseId}-wk`} className="mb-1 block text-xs font-medium text-muted">
+                  Target Default / Minggu
+                </label>
                 <input
+                  id={`${baseId}-wk`}
                   type="number"
                   min={1}
                   max={7}
                   value={cfg.defaultWeeklyTarget}
                   onChange={(e) => setCfg({ ...cfg, defaultWeeklyTarget: Number(e.target.value) })}
-                  className="w-full rounded border border-line px-3 py-1.5 text-sm tabular-nums"
+                  className="field mono-figure"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Min. Sesi Kontrak / Bln</label>
+                <label htmlFor={`${baseId}-min`} className="mb-1 block text-xs font-medium text-muted">
+                  Min. Sesi Kontrak / Bln
+                </label>
                 <input
+                  id={`${baseId}-min`}
                   type="number"
                   min={0}
                   value={cfg.defaultContractMinSessions}
                   onChange={(e) => setCfg({ ...cfg, defaultContractMinSessions: Number(e.target.value) })}
-                  className="w-full rounded border border-line px-3 py-1.5 text-sm tabular-nums"
+                  className="field mono-figure"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">
+              <label htmlFor={`${baseId}-wa-tutor`} className="mb-1 block text-xs font-medium text-muted">
                 Template WA Tentor (variabel: {'{nama_tentor}'}, {'{tanggal}'}, {'{daftar_sesi}'})
               </label>
               <textarea
+                id={`${baseId}-wa-tutor`}
                 rows={4}
                 value={cfg.waTutorTemplate}
                 onChange={(e) => setCfg({ ...cfg, waTutorTemplate: e.target.value })}
-                className="w-full rounded border border-line p-2.5 text-xs font-sans"
+                className="field-textarea text-xs"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">
+              <label htmlFor={`${baseId}-wa-class`} className="mb-1 block text-xs font-medium text-muted">
                 Template WA Kelas (variabel: {'{nama_kelas}'}, {'{tanggal}'}, {'{daftar_sesi}'})
               </label>
               <textarea
+                id={`${baseId}-wa-class`}
                 rows={4}
                 value={cfg.waClassTemplate}
                 onChange={(e) => setCfg({ ...cfg, waClassTemplate: e.target.value })}
-                className="w-full rounded border border-line p-2.5 text-xs font-sans"
+                className="field-textarea text-xs"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">
+              <label htmlFor={`${baseId}-wa-ask`} className="mb-1 block text-xs font-medium text-muted">
                 Template WA Tanya Request Siswa (variabel: {'{nama_perwakilan}'}, {'{nama_kelas}'})
               </label>
               <textarea
+                id={`${baseId}-wa-ask`}
                 rows={4}
                 value={cfg.waAskRequestTemplate}
                 onChange={(e) => setCfg({ ...cfg, waAskRequestTemplate: e.target.value })}
-                className="w-full rounded border border-line p-2.5 text-xs font-sans"
+                className="field-textarea text-xs"
               />
             </div>
 
-            <button type="submit" className="rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+            <p className="text-xs text-muted">
+              Sistem memblokir otomatis jadwal lintas cabang di dalam rentang buffer minimal 30 menit dan memberi peringatan efisiensi bila jeda melebihi 120 menit.
+            </p>
+            <button type="submit" className="btn-primary">
               Simpan Pengaturan
             </button>
           </form>
         )}
 
         <div className="space-y-5">
-          <div className="rounded-lg border border-line bg-white p-4 space-y-3">
-            <h2 className="text-sm font-semibold text-ink">Database SQLite Lokal & Backup</h2>
-            <p className="text-xs text-muted break-all">Lokasi DB aktif: <span className="font-mono text-ink">{dbPath}</span></p>
+          <section className="surface-well space-y-3.5 p-5">
+            <h2 className="text-base font-bold text-ink">Database SQLite Lokal &amp; Backup</h2>
+            <p className="break-all text-xs text-muted">
+              Lokasi DB aktif: <span className="mono-figure text-ink">{dbPath}</span>
+            </p>
             {cfg?.backupDir && (
-              <p className="text-xs text-muted break-all">Folder Backup Default: <span className="font-mono text-ink">{cfg.backupDir}</span></p>
+              <p className="break-all text-xs text-muted">
+                Folder Backup Default: <span className="mono-figure text-ink">{cfg.backupDir}</span>
+              </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void handleChooseBackupDir()} className="rounded border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-paper">
+              <button type="button" onClick={() => void handleChooseBackupDir()} className="btn-secondary btn-sm whitespace-nowrap">
                 Pilih Folder Backup (OneDrive/Drive)
               </button>
-              <button type="button" onClick={() => void handleBackup()} className="rounded bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-hover">
+              <button type="button" onClick={() => void handleBackup()} className="btn-soft btn-sm">
                 Backup Database Sekarang
               </button>
-              <button type="button" onClick={() => void handleRestore()} className="rounded border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-paper">
+              <button type="button" onClick={() => void handleRestore()} className="btn-secondary btn-sm">
                 Restore dari File Backup
               </button>
             </div>
-            <div className="border-t border-line pt-3 flex flex-wrap gap-2">
-              <button type="button" onClick={() => void handleSeedDemo()} className="rounded border border-brand bg-brand-soft px-3 py-1.5 text-xs font-medium text-brand hover:bg-teal-100">
+            <div className="flex flex-wrap gap-2 border-t border-rule pt-3.5">
+              <button type="button" onClick={() => void handleSeedDemo()} className="btn-soft btn-sm whitespace-nowrap">
                 Muat Ulang Data Contoh (Demo)
               </button>
-              <button type="button" onClick={() => void handleReset()} className="rounded border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100">
+              <button
+                type="button"
+                onClick={() => setResetOpen(true)}
+                className="btn-danger btn-sm"
+              >
                 Kosongkan Semua Data
               </button>
             </div>
-          </div>
+          </section>
 
-          <div className="rounded-lg border border-line bg-white p-4">
-            <h2 className="text-sm font-semibold text-ink mb-2">Riwayat Perubahan Lokal (Audit Log)</h2>
-            <div className="max-h-72 overflow-y-auto divide-y divide-line">
+          <section className="surface-panel p-5">
+            <h2 className="mb-3 text-base font-bold text-ink">Riwayat Perubahan Lokal (Audit Log)</h2>
+            <div className="max-h-72 divide-y divide-rule overflow-y-auto pr-1">
               {logs.length === 0 ? (
-                <p className="text-xs text-muted py-4">Belum ada catatan aktivitas.</p>
+                <p className="py-4 text-xs text-muted">Belum ada catatan aktivitas.</p>
               ) : (
                 logs.map((l) => (
-                  <div key={l.id} className="py-2 text-xs">
-                    <div className="flex justify-between text-muted tabular-nums">
-                      <span className="font-semibold text-ink">{l.entityType} - {l.action}</span>
-                      <span>{l.createdAt}</span>
+                  <div key={l.id} className="py-2.5 text-xs first:pt-0 last:pb-0">
+                    <div className="flex justify-between gap-2 text-muted">
+                      <span className="font-semibold text-ink">
+                        {l.entityType} - {l.action}
+                      </span>
+                      <span className="mono-figure shrink-0">{l.createdAt}</span>
                     </div>
-                    <p className="text-ink mt-0.5">{l.detail}</p>
+                    <p className="mt-0.5 text-ink-2">{l.detail}</p>
                   </div>
                 ))
               )}
             </div>
-          </div>
+          </section>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={resetOpen}
+        title="Kosongkan Seluruh Data?"
+        description="Seluruh jadwal bulanan, jadwal harian, data kelas, tentor, mapel, jadwal Kebumen, request siswa, dan event pusat di database SQLite lokal akan dihapus permanen. Pastikan Anda sudah membuat backup jika diperlukan."
+        confirmLabel="Ya, Kosongkan Semua"
+        busy={resetting}
+        onCancel={() => setResetOpen(false)}
+        onConfirm={confirmReset}
+      />
     </div>
   )
 }

@@ -1,6 +1,9 @@
+/// <reference types="vite/client" />
+
 import type {
   AppSettings,
   AuditLog,
+  BranchComparisonSummary,
   CentralEvent,
   ClassGroup,
   DailyShareItem,
@@ -100,6 +103,10 @@ interface WailsAppAPI {
 
   GetDashboardSummary(todayDate: string): Promise<DashboardSummary>
   ExportMonthlyReportDialog(monthYear: string): Promise<string>
+  DownloadStandardScheduleTemplateDialog(): Promise<string>
+  ImportStandardScheduleDialog(scope: string, filterValue: string): Promise<ImportResult>
+  GetBranchComparison(monthYear: string): Promise<BranchComparisonSummary>
+  ExportBranchComparisonDialog(monthYear: string): Promise<string>
 }
 
 declare global {
@@ -112,9 +119,14 @@ declare global {
   }
 }
 
+import { getDevMockAPI } from './devMock'
+
 export function getAppAPI(): WailsAppAPI {
   const api = window.go?.main?.App
   if (!api) {
+    if (import.meta.env.DEV) {
+      return getDevMockAPI()
+    }
     throw new Error('Wails runtime belum terhubung. Jalankan aplikasi melalui jendela desktop Wails.')
   }
   return api

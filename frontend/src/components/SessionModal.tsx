@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { getAppAPI } from '../api/client'
 import type {
   ClassGroup,
@@ -28,6 +28,7 @@ export function SessionModal({
   onClose,
   onSaved
 }: SessionModalProps) {
+  const baseId = useId()
   const [classGroupId, setClassGroupId] = useState<number>(0)
   const [subjectId, setSubjectId] = useState<number>(0)
   const [tutorId, setTutorId] = useState<number>(0)
@@ -129,9 +130,9 @@ export function SessionModal({
     >
       <div className="space-y-4">
         {hardErrors.length > 0 && (
-          <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <p className="font-semibold">Diblokir oleh Aturan Sistem:</p>
-            <ul className="mt-1 list-disc pl-5 space-y-0.5">
+          <div className="rounded-input border border-danger-rule bg-danger-soft p-3.5 text-sm text-danger-ink">
+            <p className="font-medium">Diblokir oleh Aturan Sistem:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
               {hardErrors.map((e, i) => (
                 <li key={i}>{e}</li>
               ))}
@@ -140,26 +141,26 @@ export function SessionModal({
         )}
 
         {warnings.length > 0 && hardErrors.length === 0 && (
-          <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <p className="font-semibold">Peringatan Kebijakan Jadwal:</p>
-            <ul className="mt-1 list-disc pl-5 space-y-0.5">
+          <div className="rounded-input border border-warn-rule bg-warn-soft p-3.5 text-sm text-warn-ink">
+            <p className="font-medium">Peringatan Kebijakan Jadwal:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
               {warnings.map((w, i) => (
                 <li key={i}>{w}</li>
               ))}
             </ul>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => void submit(true)}
-                className="rounded bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800"
+                className="btn-soft btn-sm whitespace-nowrap"
               >
                 Tetap Simpan dengan Peringatan
               </button>
               <button
                 type="button"
                 onClick={() => setWarnings([])}
-                className="rounded border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                className="btn-secondary btn-sm"
               >
                 Ubah Pilihan
               </button>
@@ -167,15 +168,18 @@ export function SessionModal({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Kelas</label>
+            <label htmlFor={`${baseId}-cls`} className="mb-1 block text-xs font-medium text-muted">
+              Kelas
+            </label>
             <select
+              id={`${baseId}-cls`}
               value={classGroupId}
               onChange={(e) => setClassGroupId(Number(e.target.value))}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink"
+              className="field"
             >
-              <option value={0}>Pilih kelas...</option>
+              <option value={0}>Pilih kelas…</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.program})
@@ -184,13 +188,16 @@ export function SessionModal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Mata Pelajaran</label>
+            <label htmlFor={`${baseId}-sub`} className="mb-1 block text-xs font-medium text-muted">
+              Mata Pelajaran
+            </label>
             <select
+              id={`${baseId}-sub`}
               value={subjectId}
               onChange={(e) => setSubjectId(Number(e.target.value))}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink"
+              className="field"
             >
-              <option value={0}>Pilih mapel...</option>
+              <option value={0}>Pilih mapel…</option>
               {subjects.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.code} - {s.name}
@@ -200,46 +207,56 @@ export function SessionModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Tanggal</label>
+            <label htmlFor={`${baseId}-date`} className="mb-1 block text-xs font-medium text-muted">
+              Tanggal
+            </label>
             <input
+              id={`${baseId}-date`}
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink tabular-nums"
+              className="field mono-figure"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Jam Mulai</label>
+            <label htmlFor={`${baseId}-start`} className="mb-1 block text-xs font-medium text-muted">
+              Jam Mulai
+            </label>
             <input
+              id={`${baseId}-start`}
               type="time"
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink tabular-nums"
+              className="field mono-figure"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Jam Selesai</label>
+            <label htmlFor={`${baseId}-end`} className="mb-1 block text-xs font-medium text-muted">
+              Jam Selesai
+            </label>
             <input
+              id={`${baseId}-end`}
               type="time"
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink tabular-nums"
+              className="field mono-figure"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-muted mb-1">
-            Tentor (Urutan Prioritas: Kontrak & Bebas Kebumen di Atas)
+          <label htmlFor={`${baseId}-tutor`} className="mb-1 block text-xs font-medium text-muted">
+            Tentor (Urutan Prioritas: Kontrak &amp; Bebas Kebumen di Atas)
           </label>
           <select
+            id={`${baseId}-tutor`}
             value={tutorId}
             onChange={(e) => setTutorId(Number(e.target.value))}
-            className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink"
+            className="field"
           >
-            <option value={0}>Pilih tentor...</option>
+            <option value={0}>Pilih tentor…</option>
             {candidates.map((c) => {
               const typeLabel = c.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'
               const statusTag = !c.available
@@ -256,15 +273,18 @@ export function SessionModal({
           </select>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Ruangan</label>
+            <label htmlFor={`${baseId}-room`} className="mb-1 block text-xs font-medium text-muted">
+              Ruangan
+            </label>
             <select
+              id={`${baseId}-room`}
               value={roomId}
               onChange={(e) => setRoomId(Number(e.target.value))}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink"
+              className="field"
             >
-              <option value={0}>Pilih ruangan...</option>
+              <option value={0}>Pilih ruangan…</option>
               {rooms.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name} (Kapasitas {r.capacity})
@@ -274,11 +294,14 @@ export function SessionModal({
           </div>
           {initialSession?.id ? (
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">Status Pelaksanaan</label>
+              <label htmlFor={`${baseId}-exec`} className="mb-1 block text-xs font-medium text-muted">
+                Status Pelaksanaan
+              </label>
               <select
+                id={`${baseId}-exec`}
                 value={executionStatus}
                 onChange={(e) => setExecutionStatus(e.target.value as typeof executionStatus)}
-                className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink"
+                className="field"
               >
                 <option value="PLANNED">Terjadwal (Planned)</option>
                 <option value="COMPLETED">Terlaksana (Completed)</option>
@@ -292,31 +315,30 @@ export function SessionModal({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-muted mb-1">Catatan Materi / Ruangan</label>
+          <label htmlFor={`${baseId}-notes`} className="mb-1 block text-xs font-medium text-muted">
+            Catatan Materi / Ruangan
+          </label>
           <input
+            id={`${baseId}-notes`}
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Contoh: Fokus latihan soal UTBK bab peluang"
-            className="w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink"
+            className="field"
           />
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-line pt-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-paper"
-          >
+        <div className="flex flex-wrap justify-end gap-2 border-t border-rule pt-4">
+          <button type="button" onClick={onClose} className="btn-secondary">
             Batal
           </button>
           <button
             type="button"
             disabled={saving}
             onClick={() => void submit(false)}
-            className="rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
+            className="btn-primary"
           >
-            {saving ? 'Memeriksa...' : 'Simpan Sesi'}
+            {saving ? 'Memeriksa…' : 'Simpan Sesi'}
           </button>
         </div>
       </div>

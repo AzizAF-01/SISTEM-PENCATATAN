@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useId } from 'react'
 
 interface ModalProps {
   open: boolean
@@ -10,6 +10,8 @@ interface ModalProps {
 }
 
 export function Modal({ open, title, subtitle, onClose, children, maxWidth = 'max-w-xl' }: ModalProps) {
+  const titleId = useId()
+
   useEffect(() => {
     if (!open) return
     const handler = (e: KeyboardEvent) => {
@@ -23,29 +25,27 @@ export function Modal({ open, title, subtitle, onClose, children, maxWidth = 'ma
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-scrim p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={titleId}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-lg border border-line bg-white shadow-xl`}>
-        <div className="flex items-start justify-between border-b border-line px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-ink">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+      <div className={`surface-modal w-full ${maxWidth} max-h-[90dvh] overflow-y-auto`}>
+        <div className="flex items-start justify-between gap-4 border-b border-rule px-6 py-4">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-lg font-bold text-ink">
+              {title}
+            </h2>
+            {subtitle && <p className="mt-1 text-xs text-muted">{subtitle}</p>}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-line px-2.5 py-1 text-xs font-medium text-muted hover:bg-paper hover:text-ink"
-          >
+          <button type="button" onClick={onClose} className="btn-secondary btn-sm shrink-0">
             Tutup (Esc)
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="p-6">{children}</div>
       </div>
     </div>
   )

@@ -847,7 +847,7 @@ func (a *App) GetDashboardSummary(todayDate string) (models.DashboardSummary, er
 
 	var underWeekly []models.WeeklyComplianceItem
 	for _, w := range monthly.WeeklyCompliance {
-		if w.Status == "KURANG" && todayDate >= w.WeekStart && todayDate <= w.WeekEnd {
+		if w.Status == "PERLU_RESCHEDULE" || (w.Status == "KURANG" && todayDate >= w.WeekStart && todayDate <= w.WeekEnd) {
 			underWeekly = append(underWeekly, w)
 		}
 	}
@@ -906,6 +906,269 @@ func (a *App) ExportMonthlyReportDialog(monthYear string) (string, error) {
 		return "", err
 	}
 	if err := excel.ExportMonthlyReportXLSX(destPath, summary); err != nil {
+		return "", err
+	}
+	return destPath, nil
+}
+
+// --- Standard Schedule Upload & Gombong vs Kebumen Branch Comparison ---
+
+func (a *App) DownloadStandardScheduleTemplateDialog() (string, error) {
+	destPath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Simpan Template Spreadsheet Jadwal Baku",
+		DefaultFilename: "template-jadwal-baku.xlsx",
+		Filters:         []runtime.FileFilter{{DisplayName: "Excel Workbook (*.xlsx)", Pattern: "*.xlsx"}},
+	})
+	if err != nil || destPath == "" {
+		return "", err
+	}
+	if err := excel.CreateStandardScheduleTemplate(destPath); err != nil {
+		return "", err
+	}
+	return destPath, nil
+}
+
+// ImportStandardScheduleDialog uploads a daily or monthly standardized spreadsheet for Gombong and/or Kebumen.
+// scope: "DAILY" (filterValue = YYYY-MM-DD), "MONTHLY" (filterValue = YYYY-MM), or "" (all rows).
+func (a *App) ImportStandardScheduleDialog(scope string, filterValue string) (models.ImportResult, error) {
+	srcPath, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Upload Jadwal Baku Harian / Bulanan (.xlsx atau .csv)",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Excel / CSV (*.xlsx;*.csv)", Pattern: "*.xlsx;*.csv"},
+		},
+	})
+	if err != nil || srcPath == "" {
+		return models.ImportResult{}, err
+	}
+	rows, err := excel.ImportStandardScheduleFile(srcPath)
+	if err != nil {
+		return models.ImportResult{}, err
+	}
+
+	tutors, err := a.store.GetTutors()
+	if err != nil {
+		return models.ImportResult{}, err
+	}
+	classes, err := a.store.GetClasses()
+	if err != nil {
+		return models.ImportResult{}, err
+	}
+	subjects, err := a.store.GetSubjects()
+	if err != nil {
+		return models.ImportResult{}, err
+	}
+	rooms, err := a.store.GetRooms()
+	if err != nil {
+		return models.ImportResult{}, err
+	}
+
+	findTutor := func(ref string) int64 {
+		if id, ok := excel.ParseTutorIDRef(ref); ok {
+			for _, t := range tutors {
+				if t.ID == id {
+					return t.ID
+				}
+			}
+		}
+		q := strings.ToLower(strings.TrimSpace(ref))
+		if q == "" {
+			return 0
+		}
+		for _, t := range tutors {
+			tLower := strings.ToLower(t.Name)
+			tClean := strings.TrimSuffix(tLower, " (contoh)")
+			if tLower == q || tClean == q || strings.Contains(tLower, q) || strings.Contains(q, tClean) {
+				return t.ID
+			}
+		}
+		return 0
+	}
+
+	findClass := func(name string) int64 {
+		q := strings.ToLower(strings.TrimSpace(name))
+		if q == "" {
+			return 0
+		}
+		for _, c := range classes {
+			cLower := strings.ToLower(c.Name)
+			cClean := strings.TrimSuffix(cLower, " (contoh)")
+			if cLower == q || cClean == q || strings.Contains(cLower, q) {
+				return c.ID
+			}
+		}
+		return 0
+	}
+
+	findSubject := func(code string) int64 {
+		q := strings.ToUpper(strings.TrimSpace(code))
+		if q == "" {
+			return 0
+		}
+		for _, s := range subjects {
+			if strings.EqualFold(s.Code, q) || strings.EqualFold(s.Name, q) {
+				return s.ID
+			}
+		}
+		return 0
+	}
+
+	findRoom := func(name string) int64 {
+		q := strings.ToLower(strings.TrimSpace(name))
+		if q == "" {
+			if len(rooms) > 0 {
+				return rooms[0].ID
+			}
+			return 0
+		}
+		for _, r := range rooms {
+			if strings.ToLower(r.Name) == q || strings.Contains(strings.ToLower(r.Name), q) {
+				return r.ID
+			}
+		}
+		if len(rooms) > 0 {
+			return rooms[0].ID
+		}
+		return 0
+	}
+
+	// Filter rows to requested scope (DAILY / MONTHLY) and process Kebumen first so cross-branch validation catches same-file conflicts.
+	var kebumenRows []excel.ParsedStandardScheduleRow
+	var gombongRows []excel.ParsedStandardScheduleRow
+	res := models.ImportResult{}
+
+	for _, r := range rows {
+		if scope == "DAILY" && filterValue != "" && r.Date != filterValue {
+			res.SkippedCount++
+			continue
+		}
+		if scope == "MONTHLY" && filterValue != "" && !strings.HasPrefix(r.Date, filterValue) {
+			res.SkippedCount++
+			continue
+		}
+		if r.Branch == "KEBUMEN" {
+			kebumenRows = append(kebumenRows, r)
+		} else {
+			gombongRows = append(gombongRows, r)
+		}
+	}
+
+	existingKebumen, _ := a.store.GetKebumenSchedules("")
+	kebumenDup := map[string]bool{}
+	for _, k := range existingKebumen {
+		kebumenDup[fmt.Sprintf("%d|%s|%s|%s", k.TutorID, k.Date, k.StartTime, k.EndTime)] = true
+	}
+
+	for _, r := range kebumenRows {
+		tid := findTutor(r.TutorRef)
+		if tid == 0 {
+			res.SkippedCount++
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Kebumen %s: tentor tidak ditemukan (%s)", r.Date, r.TutorRef))
+			continue
+		}
+		dupKey := fmt.Sprintf("%d|%s|%s|%s", tid, r.Date, r.StartTime, r.EndTime)
+		if kebumenDup[dupKey] {
+			res.SkippedCount++
+			continue
+		}
+		notes := strings.TrimSpace(strings.Join([]string{r.ClassSubjectRaw, r.Notes}, " - "))
+		notes = strings.Trim(notes, " -")
+		if _, err := a.store.SaveKebumenSchedule(models.KebumenSchedule{
+			TutorID:   tid,
+			Date:      r.Date,
+			StartTime: r.StartTime,
+			EndTime:   r.EndTime,
+			Source:    "IMPORT",
+			Notes:     notes,
+		}); err != nil {
+			res.SkippedCount++
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Kebumen %s (%s): %v", r.Date, r.TutorRef, err))
+			continue
+		}
+		kebumenDup[dupKey] = true
+		res.ImportedCount++
+	}
+
+	for _, r := range gombongRows {
+		tid := findTutor(r.TutorRef)
+		cid := findClass(r.ClassName)
+		sid := findSubject(r.SubjectCode)
+		rid := findRoom(r.RoomName)
+		if tid == 0 || cid == 0 || sid == 0 || rid == 0 {
+			res.SkippedCount++
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Gombong %s %s-%s (%s / %s): master kelas, mapel, ruang, atau tentor tidak cocok", r.Date, r.StartTime, r.EndTime, r.ClassSubjectRaw, r.TutorRef))
+			continue
+		}
+		val, err := a.store.ValidateAndSaveSession(models.ScheduleSession{
+			ClassGroupID:    cid,
+			SubjectID:       sid,
+			TutorID:         tid,
+			RoomID:          rid,
+			Date:            r.Date,
+			StartTime:       r.StartTime,
+			EndTime:         r.EndTime,
+			MonthStatus:     "DRAFT",
+			ExecutionStatus: "PLANNED",
+			Notes:           r.Notes,
+		}, true)
+		if err != nil {
+			res.SkippedCount++
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Gombong %s (%s): %v", r.Date, r.ClassName, err))
+			continue
+		}
+		if !val.Allowed {
+			res.SkippedCount++
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Gombong %s %s-%s (%s): %s", r.Date, r.StartTime, r.EndTime, r.ClassName, strings.Join(val.HardErrors, "; ")))
+			continue
+		}
+		if len(val.Warnings) > 0 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("Gombong %s %s-%s (%s): %s", r.Date, r.StartTime, r.EndTime, r.ClassName, strings.Join(val.Warnings, "; ")))
+		}
+		res.ImportedCount++
+	}
+
+	return res, nil
+}
+
+func (a *App) GetBranchComparison(monthYear string) (models.BranchComparisonSummary, error) {
+	if monthYear == "" {
+		monthYear = a.defaultToday()[:7]
+	}
+	tutors, err := a.store.GetTutors()
+	if err != nil {
+		return models.BranchComparisonSummary{}, err
+	}
+	sessions, err := a.store.GetSessionsByMonth(monthYear)
+	if err != nil {
+		return models.BranchComparisonSummary{}, err
+	}
+	kebumen, err := a.store.GetKebumenSchedules(monthYear)
+	if err != nil {
+		return models.BranchComparisonSummary{}, err
+	}
+	settings, err := a.store.GetSettings()
+	if err != nil {
+		return models.BranchComparisonSummary{}, err
+	}
+	return scheduler.ComputeBranchComparison(monthYear, tutors, sessions, kebumen, settings.TravelBufferMinutes), nil
+}
+
+func (a *App) ExportBranchComparisonDialog(monthYear string) (string, error) {
+	if monthYear == "" {
+		monthYear = a.defaultToday()[:7]
+	}
+	comp, err := a.GetBranchComparison(monthYear)
+	if err != nil {
+		return "", err
+	}
+	destPath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Ekspor Perbandingan Jadwal Gombong vs Kebumen (.xlsx)",
+		DefaultFilename: fmt.Sprintf("perbandingan-gombong-kebumen-%s.xlsx", monthYear),
+		Filters:         []runtime.FileFilter{{DisplayName: "Excel Workbook (*.xlsx)", Pattern: "*.xlsx"}},
+	})
+	if err != nil || destPath == "" {
+		return "", err
+	}
+	if err := excel.ExportBranchComparisonXLSX(destPath, comp); err != nil {
 		return "", err
 	}
 	return destPath, nil

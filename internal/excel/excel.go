@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/xuri/excelize/v2"
@@ -21,6 +22,20 @@ type ParsedKebumenRow struct {
 	Notes     string
 }
 
+// ParsedStandardScheduleRow represents one row from the standardized cross-branch schedule spreadsheet.
+type ParsedStandardScheduleRow struct {
+	Date            string
+	StartTime       string
+	EndTime         string
+	Branch          string // GOMBONG | KEBUMEN
+	ClassName       string
+	SubjectCode     string
+	ClassSubjectRaw string
+	TutorRef        string // Tutor name or numeric ID
+	RoomName        string
+	Notes           string
+}
+
 // ParsedRequestRow represents one imported CSV row of a student request (e.g., from Google Form).
 type ParsedRequestRow struct {
 	ClassName        string
@@ -33,23 +48,38 @@ type ParsedRequestRow struct {
 	Reason           string
 }
 
-// CreateKebumenTemplate generates an Excel template for importing Cabang Kebumen schedules.
+// CreateKebumenTemplate generates the standardized Excel template (delegates to CreateStandardScheduleTemplate).
 func CreateKebumenTemplate(destPath string) error {
+	return CreateStandardScheduleTemplate(destPath)
+}
+
+// CreateStandardScheduleTemplate writes a uniform spreadsheet template for daily/monthly schedule uploads across Gombong and Kebumen.
+func CreateStandardScheduleTemplate(destPath string) error {
 	f := excelize.NewFile()
 	defer f.Close()
 
-	sheet := "Jadwal Kebumen"
+	sheet := "Template Jadwal"
 	f.SetSheetName("Sheet1", sheet)
 
-	headers := []string{"Tanggal (YYYY-MM-DD)", "Nama Tentor", "Jam Mulai (HH:MM)", "Jam Selesai (HH:MM)", "Keterangan"}
+	headers := []string{
+		"Tanggal",
+		"Jam Mulai",
+		"Jam Selesai",
+		"Cabang",
+		"Kelas/Mapel",
+		"Nama/ID Tentor",
+		"Ruang",
+		"Keterangan",
+	}
 	for idx, h := range headers {
 		cell, _ := excelize.CoordinatesToCellName(idx+1, 1)
 		_ = f.SetCellValue(sheet, cell, h)
 	}
 
 	samples := [][]string{
-		{"2026-12-17", "Pak Budi Santoso (Contoh)", "09:00", "10:30", "Mengajar Kelas Kebumen A"},
-		{"2026-12-18", "Bu Sari Dewi (Contoh)", "13:00", "14:30", "Mengajar Kelas Kebumen B"},
+		{"2026-12-17", "16:00", "17:30", "Gombong", "UTBK-1 / PK", "Pak Budi Santoso", "R-101", "Sesi reguler Gombong"},
+		{"2026-12-17", "13:00", "14:30", "Kebumen", "Kelas Kebumen A", "1", "", "Jadwal induk Kebumen (contoh pakai ID tentor 1)"},
+		{"2026-12-18", "15:30", "17:00", "Gombong", "UTBK-2 / PM", "Mas Dimas Pratama", "R-102", "Contoh jadwal Gombong"},
 	}
 	for rIdx, row := range samples {
 		for cIdx, val := range row {
@@ -57,9 +87,210 @@ func CreateKebumenTemplate(destPath string) error {
 			_ = f.SetCellValue(sheet, cell, val)
 		}
 	}
+	_ = f.SetColWidth(sheet, "A", "H", 22)
 
-	_ = f.SetColWidth(sheet, "A", "E", 24)
+	guide := "Panduan Pengisian"
+	_, _ = f.NewSheet(guide)
+	guideRows := [][]string{
+		{"Kolom", "Format Baku", "Contoh"},
+		{"Tanggal", "YYYY-MM-DD", "2026-12-17"},
+		{"Jam Mulai / Jam Selesai", "HH:MM (24 jam)", "16:00 dan 17:30"},
+		{"Cabang", "Gombong atau Kebumen", "Gombong"},
+		{"Kelas/Mapel", "Nama Kelas / Kode Mapel (untuk Gombong) atau nama kelas Kebumen", "UTBK-1 / PK"},
+		{"Nama/ID Tentor", "Nama lengkap tentor atau ID angka dari Master Data", "Pak Budi Santoso atau 1"},
+		{"Ruang", "Nama ruangan di Gombong (opsional, default ruang pertama)", "R-101"},
+		{"Keterangan", "Catatan tambahan (opsional)", "Pendalaman UTBK"},
+	}
+	for rIdx, row := range guideRows {
+		for cIdx, val := range row {
+			cell, _ := excelize.CoordinatesToCellName(cIdx+1, rIdx+1)
+			_ = f.SetCellValue(guide, cell, val)
+		}
+	}
+	_ = f.SetColWidth(guide, "A", "C", 36)
+
 	return f.SaveAs(destPath)
+}
+
+// ImportStandardScheduleFile parses a standardized .xlsx or .csv file for daily/monthly Gombong & Kebumen uploads.
+// Also supports the legacy 5-column Kebumen-only layout.
+func ImportStandardScheduleFile(filePath string) ([]ParsedStandardScheduleRow, error) {
+	ext := strings.ToLower(filepath.Ext(filePath))
+	var rows [][]string
+
+	if ext == ".csv" {
+		rawBytes, err := os.ReadFile(filePath)
+		if err != nil {
+			return nil, err
+		}
+		text := string(rawBytes)
+		comma := ','
+		firstLine := strings.SplitN(text, "\n", 2)[0]
+		if strings.Count(firstLine, ";") > strings.Count(firstLine, ",") {
+			comma = ';'
+		}
+		r := csv.NewReader(strings.NewReader(text))
+		r.Comma = comma
+		r.FieldsPerRecord = -1
+		data, err := r.ReadAll()
+		if err != nil {
+			return nil, err
+		}
+		rows = data
+	} else {
+		f, err := excelize.OpenFile(filePath)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		sheets := f.GetSheetList()
+		if len(sheets) == 0 {
+			return nil, fmt.Errorf("file Excel tidak memiliki sheet")
+		}
+		data, err := f.GetRows(sheets[0])
+		if err != nil {
+			return nil, err
+		}
+		rows = data
+	}
+
+	if len(rows) == 0 {
+		return nil, nil
+	}
+
+	colIdx := map[string]int{
+		"date":   0,
+		"start":  1,
+		"end":    2,
+		"branch": 3,
+		"clsSub": 4,
+		"tutor":  5,
+		"room":   6,
+		"notes":  7,
+	}
+	startRow := 0
+	isLegacyKebumen := false
+
+	headerJoined := strings.ToLower(strings.Join(rows[0], " | "))
+	if strings.Contains(headerJoined, "tanggal") || strings.Contains(headerJoined, "date") {
+		startRow = 1
+		hasBranchHeader := strings.Contains(headerJoined, "cabang") || strings.Contains(headerJoined, "branch")
+		if !hasBranchHeader && len(rows[0]) <= 5 && strings.Contains(headerJoined, "tentor") {
+			isLegacyKebumen = true
+			colIdx = map[string]int{
+				"date":  0,
+				"tutor": 1,
+				"start": 2,
+				"end":   3,
+				"notes": 4,
+			}
+		} else {
+			mapped := map[string]int{}
+			for i, h := range rows[0] {
+				hl := strings.ToLower(strings.TrimSpace(h))
+				switch {
+				case strings.Contains(hl, "tanggal") || strings.Contains(hl, "date"):
+					mapped["date"] = i
+				case strings.Contains(hl, "mulai") || strings.Contains(hl, "start"):
+					mapped["start"] = i
+				case strings.Contains(hl, "selesai") || strings.Contains(hl, "end"):
+					mapped["end"] = i
+				case strings.Contains(hl, "cabang") || strings.Contains(hl, "branch"):
+					mapped["branch"] = i
+				case strings.Contains(hl, "kelas") || strings.Contains(hl, "mapel") || strings.Contains(hl, "class"):
+					mapped["clsSub"] = i
+				case strings.Contains(hl, "tentor") || strings.Contains(hl, "tutor"):
+					mapped["tutor"] = i
+				case strings.Contains(hl, "ruang") || strings.Contains(hl, "room"):
+					mapped["room"] = i
+				case strings.Contains(hl, "ket") || strings.Contains(hl, "catatan") || strings.Contains(hl, "note"):
+					mapped["notes"] = i
+				}
+			}
+			for k, v := range mapped {
+				colIdx[k] = v
+			}
+		}
+	}
+
+	cellAt := func(row []string, key string) string {
+		idx, ok := colIdx[key]
+		if !ok || idx < 0 || idx >= len(row) {
+			return ""
+		}
+		return strings.TrimSpace(row[idx])
+	}
+
+	var parsed []ParsedStandardScheduleRow
+	for i := startRow; i < len(rows); i++ {
+		row := rows[i]
+		dateVal := normalizeDateCell(cellAt(row, "date"))
+		if dateVal == "" {
+			continue
+		}
+
+		if isLegacyKebumen {
+			parsed = append(parsed, ParsedStandardScheduleRow{
+				Date:      dateVal,
+				StartTime: normalizeTimeCell(cellAt(row, "start")),
+				EndTime:   normalizeTimeCell(cellAt(row, "end")),
+				Branch:    "KEBUMEN",
+				TutorRef:  cellAt(row, "tutor"),
+				Notes:     cellAt(row, "notes"),
+			})
+			continue
+		}
+
+		branchRaw := strings.ToUpper(cellAt(row, "branch"))
+		branch := "GOMBONG"
+		if strings.Contains(branchRaw, "KEBUMEN") || strings.Contains(branchRaw, "INDUK") || strings.Contains(branchRaw, "KBM") {
+			branch = "KEBUMEN"
+		}
+
+		clsSub := cellAt(row, "clsSub")
+		clsName, subCode := splitClassSubject(clsSub)
+
+		parsed = append(parsed, ParsedStandardScheduleRow{
+			Date:            dateVal,
+			StartTime:       normalizeTimeCell(cellAt(row, "start")),
+			EndTime:         normalizeTimeCell(cellAt(row, "end")),
+			Branch:          branch,
+			ClassName:       clsName,
+			SubjectCode:     subCode,
+			ClassSubjectRaw: clsSub,
+			TutorRef:        cellAt(row, "tutor"),
+			RoomName:        cellAt(row, "room"),
+			Notes:           cellAt(row, "notes"),
+		})
+	}
+
+	return parsed, nil
+}
+
+func splitClassSubject(raw string) (string, string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ""
+	}
+	for _, sep := range []string{"/", "|", " - "} {
+		if strings.Contains(raw, sep) {
+			parts := strings.SplitN(raw, sep, 2)
+			return strings.TrimSpace(parts[0]), strings.ToUpper(strings.TrimSpace(parts[1]))
+		}
+	}
+	return raw, ""
+}
+
+// ParseTutorIDRef extracts a numeric tutor ID if ref is an integer or prefixed ID (e.g. "1", "T-1", "#1").
+func ParseTutorIDRef(ref string) (int64, bool) {
+	clean := strings.TrimSpace(ref)
+	clean = strings.TrimPrefix(clean, "#")
+	clean = strings.TrimPrefix(strings.ToUpper(clean), "T-")
+	id, err := strconv.ParseInt(clean, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 // ImportKebumenFile parses .xlsx or .csv files containing Cabang Kebumen schedules.
@@ -286,6 +517,76 @@ func ExportMonthlyReportXLSX(destPath string, summary models.MonthlySummary) err
 		}
 	}
 	_ = f.SetColWidth(s3, "A", "G", 22)
+
+	return f.SaveAs(destPath)
+}
+
+// ExportBranchComparisonXLSX exports the monthly Gombong vs Kebumen comparison to a 2-sheet workbook.
+func ExportBranchComparisonXLSX(destPath string, comp models.BranchComparisonSummary) error {
+	f := excelize.NewFile()
+	defer f.Close()
+
+	s1 := "Perbandingan Cabang"
+	f.SetSheetName("Sheet1", s1)
+	h1 := []string{
+		"Tanggal",
+		"Tentor",
+		"Tipe",
+		"Jam Gombong",
+		"Detail Gombong",
+		"Jam Kebumen",
+		"Detail Kebumen",
+		"Jeda (Menit)",
+		"Status",
+		"Keterangan",
+	}
+	for idx, h := range h1 {
+		cell, _ := excelize.CoordinatesToCellName(idx+1, 1)
+		_ = f.SetCellValue(s1, cell, h)
+	}
+	for rIdx, r := range comp.Rows {
+		gapText := "-"
+		if r.GapMinutes >= 0 {
+			gapText = fmt.Sprintf("%d menit", r.GapMinutes)
+		}
+		vals := []any{
+			r.Date,
+			r.TutorName,
+			r.EmploymentType,
+			r.GombongTime,
+			r.GombongDetail,
+			r.KebumenTime,
+			r.KebumenDetail,
+			gapText,
+			r.Status,
+			r.StatusDetail,
+		}
+		for cIdx, v := range vals {
+			cell, _ := excelize.CoordinatesToCellName(cIdx+1, rIdx+2)
+			_ = f.SetCellValue(s1, cell, v)
+		}
+	}
+	_ = f.SetColWidth(s1, "A", "J", 20)
+
+	s2 := "Ringkasan"
+	_, _ = f.NewSheet(s2)
+	rows := [][]any{
+		{"Bulan", comp.MonthYear},
+		{"Buffer Minimal Perjalanan", fmt.Sprintf("%d menit", comp.TravelBufferMinutes)},
+		{"Total Sesi Gombong", comp.TotalGombongSessions},
+		{"Total Sesi Kebumen", comp.TotalKebumenSessions},
+		{"Hari Lintas Cabang", comp.CrossBranchDays},
+		{"Bentrok / Langgar Buffer", comp.ConflictCount},
+		{"Jeda Panjang (>120 menit)", comp.LongGapCount},
+		{"Transisi Aman & Efisien", comp.SafeTransitionCount},
+	}
+	for rIdx, row := range rows {
+		for cIdx, v := range row {
+			cell, _ := excelize.CoordinatesToCellName(cIdx+1, rIdx+1)
+			_ = f.SetCellValue(s2, cell, v)
+		}
+	}
+	_ = f.SetColWidth(s2, "A", "B", 28)
 
 	return f.SaveAs(destPath)
 }

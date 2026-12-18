@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { getAppAPI } from '../api/client'
 import type {
   ClassGroup,
@@ -10,8 +10,10 @@ import type {
 } from '../types'
 import { StatusBadge } from '../components/StatusBadge'
 import { Modal } from '../components/Modal'
+import { TableSkeleton } from '../components/Skeleton'
 
 export function RequestsPage() {
+  const baseId = useId()
   const [requests, setRequests] = useState<StudentRequest[]>([])
   const [classes, setClasses] = useState<ClassGroup[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -177,37 +179,47 @@ export function RequestsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-ink">Penjaringan & Manajemen Request Siswa</h1>
-          <p className="mt-0.5 text-sm text-muted">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-ink">Penjaringan &amp; Manajemen Request Siswa</h1>
+          <p className="mt-1 max-w-[65ch] text-sm text-muted">
             Tanyakan kebutuhan request mapel atau ganti jam ke kelas, catat request, dan cek dampak aturan sebelum disetujui.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleImportCSV()}
-          className="rounded border border-line bg-white px-3.5 py-1.5 text-sm font-medium text-ink hover:bg-paper"
-        >
+        <button type="button" onClick={() => void handleImportCSV()} className="btn-secondary shrink-0">
           Impor CSV (Google Form)
         </button>
       </div>
 
-      {error && <div className="rounded border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">{error}</div>}
-      {notice && <div className="rounded border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">{notice}</div>}
+      {error && (
+        <div className="rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink">
+          {notice}
+        </div>
+      )}
 
       {/* Broadcast Tanya Request Box */}
-      <div className="rounded-lg border border-line bg-white p-4">
+      <section className="surface-well p-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-ink">Tanya Request Mapel / Ganti Jam ke Kelas</h2>
-            <p className="text-xs text-muted">Buat pesan siap kirim ke perwakilan kelas melalui WhatsApp Desktop atau salin ke grup kelas.</p>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-ink">Tanya Request Mapel / Ganti Jam ke Kelas</h2>
+            <p className="mt-1 text-xs text-muted">
+              Buat pesan siap kirim ke perwakilan kelas melalui WhatsApp Desktop atau salin ke grup kelas.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={`${baseId}-ask-cls`} className="visually-hidden">
+              Pilih kelas untuk tanya request
+            </label>
             <select
+              id={`${baseId}-ask-cls`}
               value={askClassId}
               onChange={(e) => setAskClassId(Number(e.target.value))}
-              className="rounded border border-line bg-white px-3 py-1.5 text-sm"
+              className="field-inline"
             >
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -215,24 +227,23 @@ export function RequestsPage() {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={() => void handleGenerateAsk()}
-              className="rounded bg-brand px-3.5 py-1.5 text-sm font-medium text-white hover:bg-brand-hover"
-            >
+            <button type="button" onClick={() => void handleGenerateAsk()} className="btn-soft whitespace-nowrap">
               Siapkan Pesan Tanya Request
             </button>
           </div>
         </div>
 
         {askMessage && (
-          <div className="mt-3 rounded border border-line bg-paper p-3 space-y-2">
-            <pre className="whitespace-pre-wrap text-xs font-sans text-ink">{askMessage.messageBody}</pre>
-            <div className="flex gap-2">
+          <div className="dose-slip mt-4">
+            <pre className="whitespace-pre-wrap font-body text-xs leading-relaxed text-ink">
+              {askMessage.messageBody}
+            </pre>
+            <div className="dose-slip-divider" />
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => void getAppAPI().OpenWhatsAppURL(askMessage.whatsAppUrl)}
-                className="rounded bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-hover"
+                className="btn-soft btn-sm"
               >
                 Buka WhatsApp Desktop
               </button>
@@ -242,48 +253,59 @@ export function RequestsPage() {
                   await navigator.clipboard.writeText(askMessage.messageBody)
                   setNotice('Pesan tanya request disalin ke clipboard.')
                 }}
-                className="rounded border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-paper"
+                className="btn-secondary btn-sm"
               >
                 Salin Pesan
               </button>
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Form Catat Request */}
-        <form onSubmit={(e) => void handleCreate(e)} className="rounded-lg border border-line bg-white p-4 space-y-3 h-fit">
-          <h2 className="text-sm font-semibold text-ink">Catat Request Siswa Baru</h2>
+        <form onSubmit={(e) => void handleCreate(e)} className="surface-well h-fit space-y-3.5 p-5">
+          <h2 className="text-base font-bold text-ink">Catat Request Siswa Baru</h2>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Kelas</label>
+            <label htmlFor={`${baseId}-req-cls`} className="mb-1 block text-xs font-medium text-muted">
+              Kelas
+            </label>
             <select
+              id={`${baseId}-req-cls`}
               value={classGroupId}
               onChange={(e) => setClassGroupId(Number(e.target.value))}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm"
+              className="field"
             >
               {classes.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Nama Pemohon / Perwakilan</label>
+            <label htmlFor={`${baseId}-req-name`} className="mb-1 block text-xs font-medium text-muted">
+              Nama Pemohon / Perwakilan
+            </label>
             <input
+              id={`${baseId}-req-name`}
               type="text"
               required
               value={requesterName}
               onChange={(e) => setRequesterName(e.target.value)}
               placeholder="Contoh: Nadia (Perwakilan UTBK-1)"
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm"
+              className="field"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Jenis Request</label>
+            <label htmlFor={`${baseId}-req-type`} className="mb-1 block text-xs font-medium text-muted">
+              Jenis Request
+            </label>
             <select
+              id={`${baseId}-req-type`}
               value={requestType}
               onChange={(e) => setRequestType(e.target.value as typeof requestType)}
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm"
+              className="field"
             >
               <option value="SUBJECT_REQUEST">Request Mapel</option>
               <option value="RESCHEDULE">Minta Ganti Jam</option>
@@ -291,119 +313,144 @@ export function RequestsPage() {
           </div>
           {requestType === 'SUBJECT_REQUEST' && (
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">Mapel yang Diminta</label>
+              <label htmlFor={`${baseId}-req-sub`} className="mb-1 block text-xs font-medium text-muted">
+                Mapel yang Diminta
+              </label>
               <select
+                id={`${baseId}-req-sub`}
                 value={requestedSubjectId}
                 onChange={(e) => setRequestedSubjectId(Number(e.target.value))}
-                className="w-full rounded border border-line bg-white px-3 py-2 text-sm"
+                className="field"
               >
                 {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
+                  <option key={s.id} value={s.id}>
+                    {s.code} - {s.name}
+                  </option>
                 ))}
               </select>
             </div>
           )}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">Tanggal</label>
+              <label htmlFor={`${baseId}-req-date`} className="mb-1 block text-xs font-medium text-muted">
+                Tanggal
+              </label>
               <input
+                id={`${baseId}-req-date`}
                 type="date"
                 value={preferredDate}
                 onChange={(e) => setPreferredDate(e.target.value)}
-                className="w-full rounded border border-line bg-white px-2 py-2 text-xs tabular-nums"
+                className="field mono-figure text-xs"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">Mulai</label>
+              <label htmlFor={`${baseId}-req-start`} className="mb-1 block text-xs font-medium text-muted">
+                Mulai
+              </label>
               <input
+                id={`${baseId}-req-start`}
                 type="time"
                 value={preferredStartTime}
                 onChange={(e) => setPreferredStartTime(e.target.value)}
-                className="w-full rounded border border-line bg-white px-2 py-2 text-xs tabular-nums"
+                className="field mono-figure text-xs"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">Selesai</label>
+              <label htmlFor={`${baseId}-req-end`} className="mb-1 block text-xs font-medium text-muted">
+                Selesai
+              </label>
               <input
+                id={`${baseId}-req-end`}
                 type="time"
                 value={preferredEndTime}
                 onChange={(e) => setPreferredEndTime(e.target.value)}
-                className="w-full rounded border border-line bg-white px-2 py-2 text-xs tabular-nums"
+                className="field mono-figure text-xs"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted mb-1">Alasan / Catatan</label>
+            <label htmlFor={`${baseId}-req-reason`} className="mb-1 block text-xs font-medium text-muted">
+              Alasan / Catatan
+            </label>
             <textarea
+              id={`${baseId}-req-reason`}
               rows={2}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Contoh: Butuh pendalaman materi logika PM"
-              className="w-full rounded border border-line bg-white px-3 py-2 text-sm"
+              className="field-textarea"
             />
           </div>
-          <button
-            type="submit"
-            className="w-full rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover"
-          >
+          <button type="submit" className="btn-primary w-full">
             Simpan Request
           </button>
         </form>
 
         {/* Queue */}
-        <div className="lg:col-span-2 rounded-lg border border-line bg-white">
-          <div className="border-b border-line px-4 py-3">
-            <h2 className="text-sm font-semibold text-ink">Antrean Request Siswa ({requests.length})</h2>
-          </div>
+        <div className="lg:col-span-2">
           {loading ? (
-            <div className="p-6 text-sm text-muted">Memuat antrean request...</div>
-          ) : requests.length === 0 ? (
-            <div className="p-8 text-center text-sm text-muted">Belum ada request siswa yang dicatat.</div>
+            <TableSkeleton rows={4} />
           ) : (
-            <div className="divide-y divide-line">
-              {requests.map((r) => (
-                <div key={r.id} className="p-4 flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-ink">{r.className}</span>
-                      <StatusBadge
-                        label={r.requestType === 'SUBJECT_REQUEST' ? 'Request Mapel' : 'Ganti Jam'}
-                        tone="brand"
-                      />
-                      <StatusBadge
-                        label={r.status === 'PENDING' ? 'Menunggu' : r.status === 'APPROVED' ? 'Disetujui' : 'Ditolak'}
-                        tone={r.status === 'PENDING' ? 'warning' : r.status === 'APPROVED' ? 'success' : 'neutral'}
-                      />
+            <section className="surface-panel">
+              <div className="border-b border-rule px-5 py-3.5">
+                <h2 className="text-base font-bold text-ink">Antrean Request Siswa ({requests.length})</h2>
+              </div>
+              {requests.length === 0 ? (
+                <div className="p-8 text-center text-sm text-muted">Belum ada request siswa yang dicatat.</div>
+              ) : (
+                <div className="divide-y divide-rule">
+                  {requests.map((r) => (
+                    <div
+                      key={r.id}
+                      className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors duration-[var(--dur-micro)] hover:bg-paper"
+                    >
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-ink">{r.className}</span>
+                          <StatusBadge
+                            label={r.requestType === 'SUBJECT_REQUEST' ? 'Request Mapel' : 'Ganti Jam'}
+                            tone="brand"
+                          />
+                          <StatusBadge
+                            label={
+                              r.status === 'PENDING' ? 'Menunggu' : r.status === 'APPROVED' ? 'Disetujui' : 'Ditolak'
+                            }
+                            tone={r.status === 'PENDING' ? 'warning' : r.status === 'APPROVED' ? 'success' : 'neutral'}
+                          />
+                        </div>
+                        <p className="text-xs text-ink">
+                          Pemohon: <span className="font-medium">{r.requesterName}</span> | Usulan:{' '}
+                          <span className="mono-figure font-medium">
+                            {r.preferredDate} {r.preferredStartTime}-{r.preferredEndTime}
+                          </span>
+                          {r.requestedSubjectName ? ` | Mapel: ${r.requestedSubjectName}` : ''}
+                        </p>
+                        <p className="text-xs text-muted">Alasan: {r.reason || '-'}</p>
+                        {r.decisionNote && <p className="text-xs text-ok-ink">Keputusan: {r.decisionNote}</p>}
+                      </div>
+                      {r.status === 'PENDING' && (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void openApprovePreview(r)}
+                            className="btn-soft btn-sm whitespace-nowrap"
+                          >
+                            Tinjau Dampak &amp; Setujui
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleReject(r.id)}
+                            className="btn-ghost-danger"
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    <p className="text-xs text-ink">
-                      Pemohon: <span className="font-medium">{r.requesterName}</span> | Usulan:{' '}
-                      <span className="tabular-nums font-medium">{r.preferredDate} {r.preferredStartTime}-{r.preferredEndTime}</span>
-                      {r.requestedSubjectName ? ` | Mapel: ${r.requestedSubjectName}` : ''}
-                    </p>
-                    <p className="text-xs text-muted">Alasan: {r.reason || '-'}</p>
-                    {r.decisionNote && <p className="text-xs text-emerald-800">Keputusan: {r.decisionNote}</p>}
-                  </div>
-                  {r.status === 'PENDING' && (
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void openApprovePreview(r)}
-                        className="rounded bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-hover"
-                      >
-                        Tinjau Dampak & Setujui
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleReject(r.id)}
-                        className="rounded border border-line bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-paper"
-                      >
-                        Tolak
-                      </button>
-                    </div>
-                  )}
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+            </section>
           )}
         </div>
       </div>
@@ -416,102 +463,124 @@ export function RequestsPage() {
       >
         {preview && (
           <div className="space-y-4 text-sm">
-            <div className="rounded border border-line bg-paper p-3 space-y-1.5 text-xs">
-              <p><span className="font-semibold text-ink">Dampak 3x/Minggu:</span> {preview.weeklyImpact}</p>
-              <p><span className="font-semibold text-ink">Dampak Kuota Mapel:</span> {preview.quotaImpact}</p>
-              <p><span className="font-semibold text-ink">Cek Kebumen:</span> {preview.kebumenCheck}</p>
-            </div>
+            <dl className="surface-well space-y-2 p-3.5 text-xs">
+              <div>
+                <dt className="font-semibold text-ink">Dampak 3x/Minggu</dt>
+                <dd className="text-ink-2">{preview.weeklyImpact}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold text-ink">Dampak Kuota Mapel</dt>
+                <dd className="text-ink-2">{preview.quotaImpact}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold text-ink">Cek Kebumen</dt>
+                <dd className="text-ink-2">{preview.kebumenCheck}</dd>
+              </div>
+            </dl>
 
             {preview.warnings && preview.warnings.length > 0 && (
-              <div className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <div className="rounded-input border border-warn-rule bg-warn-soft p-3 text-xs text-warn-ink">
                 {preview.warnings.join('; ')}
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Tanggal Terapkan</label>
+                <label htmlFor={`${baseId}-app-date`} className="mb-1 block text-xs font-medium text-muted">
+                  Tanggal Terapkan
+                </label>
                 <input
+                  id={`${baseId}-app-date`}
                   type="date"
                   value={approveDate}
                   onChange={(e) => setApproveDate(e.target.value)}
-                  className="w-full rounded border border-line px-2 py-1.5 text-sm tabular-nums"
+                  className="field mono-figure"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Jam Mulai</label>
+                <label htmlFor={`${baseId}-app-start`} className="mb-1 block text-xs font-medium text-muted">
+                  Jam Mulai
+                </label>
                 <input
+                  id={`${baseId}-app-start`}
                   type="time"
                   value={approveStart}
                   onChange={(e) => setApproveStart(e.target.value)}
-                  className="w-full rounded border border-line px-2 py-1.5 text-sm tabular-nums"
+                  className="field mono-figure"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Jam Selesai</label>
+                <label htmlFor={`${baseId}-app-end`} className="mb-1 block text-xs font-medium text-muted">
+                  Jam Selesai
+                </label>
                 <input
+                  id={`${baseId}-app-end`}
                   type="time"
                   value={approveEnd}
                   onChange={(e) => setApproveEnd(e.target.value)}
-                  className="w-full rounded border border-line px-2 py-1.5 text-sm tabular-nums"
+                  className="field mono-figure"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Pilih Tentor (Prioritas Kontrak)</label>
+                <label htmlFor={`${baseId}-app-tutor`} className="mb-1 block text-xs font-medium text-muted">
+                  Pilih Tentor (Prioritas Kontrak)
+                </label>
                 <select
+                  id={`${baseId}-app-tutor`}
                   value={selectedTutorId}
                   onChange={(e) => setSelectedTutorId(Number(e.target.value))}
-                  className="w-full rounded border border-line px-3 py-2 text-sm"
+                  className="field"
                 >
                   {(preview.suggestedTutors || []).map((c) => (
                     <option key={c.tutorId} value={c.tutorId}>
-                      [{c.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'}] {c.tutorName} ({c.available ? 'Aman' : 'Bentrok'})
+                      [{c.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'}] {c.tutorName} (
+                      {c.available ? 'Aman' : 'Bentrok'})
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">Ruangan</label>
+                <label htmlFor={`${baseId}-app-room`} className="mb-1 block text-xs font-medium text-muted">
+                  Ruangan
+                </label>
                 <select
+                  id={`${baseId}-app-room`}
                   value={selectedRoomId}
                   onChange={(e) => setSelectedRoomId(Number(e.target.value))}
-                  className="w-full rounded border border-line px-3 py-2 text-sm"
+                  className="field"
                 >
                   {rooms.map((rm) => (
-                    <option key={rm.id} value={rm.id}>{rm.name}</option>
+                    <option key={rm.id} value={rm.id}>
+                      {rm.name}
+                    </option>
                   ))}
                 </select>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-muted mb-1">Catatan Persetujuan</label>
+              <label htmlFor={`${baseId}-app-note`} className="mb-1 block text-xs font-medium text-muted">
+                Catatan Persetujuan
+              </label>
               <input
+                id={`${baseId}-app-note`}
                 type="text"
                 value={decisionNote}
                 onChange={(e) => setDecisionNote(e.target.value)}
                 placeholder="Contoh: Disetujui, jadwal sudah masuk agenda"
-                className="w-full rounded border border-line px-3 py-2 text-sm"
+                className="field"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setActiveReq(null)}
-                className="rounded border border-line px-3 py-1.5 text-sm"
-              >
+            <div className="flex flex-wrap justify-end gap-2 border-t border-rule pt-4">
+              <button type="button" onClick={() => setActiveReq(null)} className="btn-secondary">
                 Batal
               </button>
-              <button
-                type="button"
-                onClick={() => void handleApprove()}
-                className="rounded bg-brand px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-hover"
-              >
-                Setujui & Terapkan ke Jadwal
+              <button type="button" onClick={() => void handleApprove()} className="btn-primary whitespace-nowrap">
+                Setujui &amp; Terapkan ke Jadwal
               </button>
             </div>
           </div>

@@ -62,6 +62,14 @@ export function DownloadKebumenTemplateDialog() {
   return window['go']['main']['App']['DownloadKebumenTemplateDialog']();
 }
 
+export function DownloadStandardScheduleTemplateDialog() {
+  return window['go']['main']['App']['DownloadStandardScheduleTemplateDialog']();
+}
+
+export function ExportBranchComparisonDialog(arg1) {
+  return window['go']['main']['App']['ExportBranchComparisonDialog'](arg1);
+}
+
 export function ExportMonthlyReportDialog(arg1) {
   return window['go']['main']['App']['ExportMonthlyReportDialog'](arg1);
 }
@@ -72,6 +80,10 @@ export function GetAskRequestMessage(arg1) {
 
 export function GetAuditLogs() {
   return window['go']['main']['App']['GetAuditLogs']();
+}
+
+export function GetBranchComparison(arg1) {
+  return window['go']['main']['App']['GetBranchComparison'](arg1);
 }
 
 export function GetClasses() {
@@ -136,6 +148,10 @@ export function ImportKebumenFileDialog() {
 
 export function ImportRequestsCSVDialog() {
   return window['go']['main']['App']['ImportRequestsCSVDialog']();
+}
+
+export function ImportStandardScheduleDialog(arg1, arg2) {
+  return window['go']['main']['App']['ImportStandardScheduleDialog'](arg1, arg2);
 }
 
 export function MarkShareStatus(arg1, arg2, arg3) {

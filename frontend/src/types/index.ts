@@ -158,7 +158,7 @@ export interface WeeklyComplianceItem {
   weekEnd: string
   scheduledCount: number
   targetCount: number
-  status: 'KURANG' | 'PAS' | 'LEBIH' | 'DIKECUALIKAN'
+  status: 'KURANG' | 'PAS' | 'LEBIH' | 'PERLU_RESCHEDULE' | 'DIKECUALIKAN'
   isExempt: boolean
   exemptReason: string
 }
@@ -261,4 +261,30 @@ export interface ImportResult {
   importedCount: number
   skippedCount: number
   warnings: string[]
+}
+
+export interface BranchComparisonRow {
+  date: string
+  tutorId: number
+  tutorName: string
+  employmentType: string
+  gombongTime: string
+  gombongDetail: string
+  kebumenTime: string
+  kebumenDetail: string
+  gapMinutes: number
+  status: 'HARD_BLOCK' | 'BUFFER_WARNING' | 'SAFE_TRANSITION' | 'GOMBONG_ONLY' | 'KEBUMEN_ONLY'
+  statusDetail: string
+}
+
+export interface BranchComparisonSummary {
+  monthYear: string
+  travelBufferMinutes: number
+  totalGombongSessions: number
+  totalKebumenSessions: number
+  crossBranchDays: number
+  conflictCount: number
+  longGapCount: number
+  safeTransitionCount: number
+  rows: BranchComparisonRow[]
 }
