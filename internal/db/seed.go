@@ -10,6 +10,7 @@ import (
 func (s *Store) ResetAllData() error {
 	tables := []string{
 		"share_delivery_logs",
+		"tutor_leaves",
 		"student_requests",
 		"event_checklist_items",
 		"central_events",
@@ -228,6 +229,16 @@ func (s *Store) SeedDemoData() error {
 		VALUES
 		(1, 'Nadia (Perwakilan UTBK-1)', 'SUBJECT_REQUEST', 2, NULL, '2026-12-26', '14:00', '15:30', 'Minta tambahan pembahasan PM soal HOTS', 'PENDING', '', '2026-12-17 09:30'),
 		(2, 'Raka (Perwakilan UTBK-2)', 'RESCHEDULE', NULL, 11, '2026-12-18', '16:00', '17:30', 'Banyak siswa ada kegiatan sekolah sore ini', 'PENDING', '', '2026-12-17 10:15')
+	`); err != nil {
+		return err
+	}
+
+	// 8b. Sample Tutor Leaves (Tutor 3 / Mas Dimas Pratama so Kebumen tests on Tutor 1 & 2 stay intact)
+	if _, err := tx.Exec(`
+		INSERT INTO tutor_leaves (tutor_id, date, session_id, session_label, start_time, end_time, reason, created_at)
+		VALUES
+		(3, '2026-12-17', NULL, 'Sesi 16:00-17:30', '16:00', '17:30', 'Izin mengantar orang tua kontrol rumah sakit (Contoh)', '2026-12-16 08:30:00'),
+		(3, '2026-12-24', NULL, 'Semua Sesi (Seharian)', '', '', 'Rencana izin acara keluarga di luar kota (Contoh)', '2026-12-17 09:00:00')
 	`); err != nil {
 		return err
 	}

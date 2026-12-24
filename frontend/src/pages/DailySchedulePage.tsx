@@ -5,10 +5,13 @@ import type {
   DailyShareItem,
   Room,
   ScheduleSession,
-  Subject
+  Subject,
+  Tutor
 } from '../types'
 import { StatusBadge } from '../components/StatusBadge'
 import { SessionModal } from '../components/SessionModal'
+import { TutorLeaveBadge } from '../components/TutorLeaveBadge'
+import { TutorLeaveModal } from '../components/TutorLeaveModal'
 import { TableSkeleton } from '../components/Skeleton'
 
 interface DailySchedulePageProps {
@@ -23,32 +26,42 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
   const [classes, setClasses] = useState<ClassGroup[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
+  const [tutors, setTutors] = useState<Tutor[]>([])
   const [isUpdateNotice, setIsUpdateNotice] = useState(false)
   const [shareTab, setShareTab] = useState<'TUTOR' | 'CLASS'>('TUTOR')
   const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
   const [notice, setNotice] = useState('')
+  const [warnNotice, setWarnNotice] = useState('')
   const [error, setError] = useState('')
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSession, setEditingSession] = useState<Partial<ScheduleSession> | null>(null)
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false)
+
+  useEffect(() => {
+    setDate(defaultDate)
+  }, [defaultDate])
 
   const load = async () => {
     setLoading(true)
     setError('')
     try {
       const api = getAppAPI()
-      const [sess, shares, cls, sub, rm] = await Promise.all([
+      const [sess, shares, cls, sub, rm, tut] = await Promise.all([
         api.GetDailySessions(date),
         api.GetDailyShareItems(date, isUpdateNotice),
         api.GetClasses(),
         api.GetSubjects(),
-        api.GetRooms()
+        api.GetRooms(),
+        api.GetTutors()
       ])
       setSessions(sess || [])
       setShareItems(shares || [])
       setClasses(cls || [])
       setSubjects(sub || [])
       setRooms(rm || [])
+      setTutors(tut || [])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat jadwal harian.')
     } finally {
@@ -63,8 +76,13 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
   const hardConflicts = sessions.filter(
     (s) => s.kebumenConflictLevel === 'HARD_BLOCK' && s.executionStatus !== 'CANCELLED' && s.executionStatus !== 'RESCHEDULED'
   )
+  const leaveConflicts = sessions.filter(
+    (s) => s.tutorOnLeave && s.executionStatus !== 'CANCELLED' && s.executionStatus !== 'RESCHEDULED'
+  )
 
   const handleCopyMessage = async (item: DailyShareItem) => {
+    setError('')
+    setWarnNotice('')
     try {
       await navigator.clipboard.writeText(item.messageBody)
       await getAppAPI().MarkShareStatus(item, date, 'MANUAL_COPIED')
@@ -76,6 +94,12 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
   }
 
   const handleOpenWhatsApp = async (item: DailyShareItem) => {
+    if (!item.phoneWa.trim()) {
+      setError(`Nomor WhatsApp untuk ${item.recipientName} belum diisi di Master Data. Gunakan “Salin Pesan”.`)
+      return
+    }
+    setError('')
+    setWarnNotice('')
     try {
       await getAppAPI().OpenWhatsAppURL(item.whatsAppUrl)
       await getAppAPI().MarkShareStatus(item, date, 'SENT')
@@ -89,18 +113,25 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
   const handleUploadDaily = async () => {
     setError('')
     setNotice('')
+    setWarnNotice('')
+    setUploading(true)
     try {
       const res = await getAppAPI().ImportStandardScheduleDialog('DAILY', date)
-      if (res.importedCount > 0 || res.skippedCount > 0) {
+      const noteSuffix = res.warnings?.length ? ` Catatan: ${res.warnings.join('; ')}` : ''
+      if (res.importedCount > 0) {
         setNotice(
-          `Upload jadwal harian ${date} selesai: ${res.importedCount} baris masuk, ${res.skippedCount} dilewati.${
-            res.warnings?.length ? ' Catatan: ' + res.warnings.join('; ') : ''
-          }`
+          `Upload jadwal harian ${date} selesai: ${res.importedCount} baris masuk, ${res.skippedCount} dilewati.${noteSuffix}`
         )
         await load()
+      } else if (res.skippedCount > 0 || (res.warnings && res.warnings.length > 0)) {
+        setWarnNotice(
+          `Upload jadwal harian ${date}: tidak ada baris baru yang masuk (${res.skippedCount} dilewati).${noteSuffix}`
+        )
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengupload jadwal harian.')
+    } finally {
+      setUploading(false)
     }
   }
 
@@ -133,16 +164,24 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
               setEditingSession({ date, startTime: '16:00', endTime: '17:30' })
               setModalOpen(true)
             }}
-            className="btn-primary"
+            className="btn-primary whitespace-nowrap"
           >
             + Tambah Sesi Hari Ini
           </button>
           <button
             type="button"
+            onClick={() => setLeaveModalOpen(true)}
+            className="btn-secondary whitespace-nowrap"
+          >
+            + Catat Tentor Izin
+          </button>
+          <button
+            type="button"
+            disabled={uploading}
             onClick={() => void handleUploadDaily()}
             className="btn-soft whitespace-nowrap"
           >
-            Upload Harian
+            {uploading ? 'Mengupload…' : 'Upload Harian'}
           </button>
           <button type="button" onClick={() => window.print()} className="btn-secondary whitespace-nowrap">
             Cetak Jadwal
@@ -153,6 +192,11 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
       {error && (
         <div className="no-print rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink">
           {error}
+        </div>
+      )}
+      {warnNotice && (
+        <div className="no-print rounded-input border border-warn-rule bg-warn-soft px-4 py-2.5 text-sm text-warn-ink">
+          {warnNotice}
         </div>
       )}
       {notice && (
@@ -190,7 +234,58 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
                     setEditingSession(s)
                     setModalOpen(true)
                   }}
-                  className="btn-danger btn-sm shrink-0"
+                  className="btn-danger btn-sm shrink-0 whitespace-nowrap"
+                >
+                  Ganti Tentor / Jam
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {leaveConflicts.length > 0 && (
+        <section
+          aria-label="Peringatan hari H tentor izin"
+          className="no-print rounded-card border border-warn-rule bg-warn-soft p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-danger-ink">
+                Peringatan Hari H: {leaveConflicts.length} Sesi dengan Tentor Izin
+              </h2>
+              <p className="mt-0.5 text-xs text-warn-ink">
+                Pastikan sesi berikut sudah dicarikan tentor pengganti sebelum jadwal dikirim via WhatsApp.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLeaveModalOpen(true)}
+              className="btn-secondary btn-sm whitespace-nowrap"
+            >
+              Kelola Daftar Izin
+            </button>
+          </div>
+          <div className="mt-3 divide-y divide-warn-rule">
+            {leaveConflicts.map((s) => (
+              <div
+                key={s.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-warn-ink first:pt-0 last:pb-0"
+              >
+                <div>
+                  <span className="mono-figure font-medium text-ink">
+                    {s.startTime}-{s.endTime}
+                  </span>{' '}
+                  | Kelas {s.className} ({s.subjectCode}) | Tentor <span className="font-semibold text-ink">{s.tutorName}</span>
+                  {s.tutorLeaveReason ? ` — ${s.tutorLeaveReason}` : ''}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingSession(s)
+                    setModalOpen(true)
+                  }}
+                  className="btn-secondary btn-sm shrink-0 whitespace-nowrap"
                 >
                   Ganti Tentor / Jam
                 </button>
@@ -222,7 +317,9 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
                   {sessions.map((s) => (
                     <div
                       key={s.id}
-                      className="flex flex-col gap-3 px-5 py-3.5 transition-colors duration-[var(--dur-micro)] hover:bg-paper sm:flex-row sm:items-center sm:justify-between"
+                      className={`flex flex-col gap-3 px-5 py-3.5 transition-colors duration-[var(--dur-micro)] sm:flex-row sm:items-center sm:justify-between ${
+                        s.tutorOnLeave ? 'bg-warn-soft/50 hover:bg-warn-soft/80' : 'hover:bg-paper'
+                      }`}
                     >
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
@@ -257,6 +354,16 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
                                   : 'brand'
                             }
                           />
+                          {s.tutorOnLeave && (
+                            <TutorLeaveBadge
+                              session={s}
+                              onEditSession={() => {
+                                setEditingSession(s)
+                                setModalOpen(true)
+                              }}
+                              onManageLeave={() => setLeaveModalOpen(true)}
+                            />
+                          )}
                           {s.kebumenConflictLevel === 'HARD_BLOCK' && (
                             <StatusBadge label="Bentrok / Buffer Kebumen" tone="danger" />
                           )}
@@ -272,7 +379,7 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
                             setEditingSession(s)
                             setModalOpen(true)
                           }}
-                          className="btn-secondary btn-sm"
+                          className="btn-secondary btn-sm whitespace-nowrap"
                         >
                           Edit / Ganti Tentor
                         </button>
@@ -299,14 +406,14 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
               <button
                 type="button"
                 onClick={() => setShareTab('TUTOR')}
-                className={shareTab === 'TUTOR' ? 'btn-soft btn-sm' : 'btn-secondary btn-sm'}
+                className={shareTab === 'TUTOR' ? 'btn-soft btn-sm whitespace-nowrap' : 'btn-secondary btn-sm whitespace-nowrap'}
               >
                 Per Tentor ({shareItems.filter((i) => i.recipientType === 'TUTOR').length})
               </button>
               <button
                 type="button"
                 onClick={() => setShareTab('CLASS')}
-                className={shareTab === 'CLASS' ? 'btn-soft btn-sm' : 'btn-secondary btn-sm'}
+                className={shareTab === 'CLASS' ? 'btn-soft btn-sm whitespace-nowrap' : 'btn-secondary btn-sm whitespace-nowrap'}
               >
                 Per Kelas ({shareItems.filter((i) => i.recipientType === 'CLASS').length})
               </button>
@@ -332,50 +439,59 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
             <p className="text-xs text-muted">Tidak ada penerima aktif pada tanggal {date}.</p>
           ) : (
             <div className="max-h-[560px] space-y-3 overflow-y-auto pr-1">
-              {filteredShares.map((item) => (
-                <article key={`${item.recipientType}-${item.recipientId}`} className="dose-slip">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-ink">{item.recipientName}</p>
-                      <p className="mono-figure mt-0.5 text-xs text-muted">
-                        WA: {item.phoneWa || 'Belum diisi'} | {item.sessionCount} sesi
-                      </p>
+              {filteredShares.map((item) => {
+                const missingPhone = !item.phoneWa.trim()
+                return (
+                  <article key={`${item.recipientType}-${item.recipientId}`} className="dose-slip">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-ink">{item.recipientName}</p>
+                        <p className="mono-figure mt-0.5 text-xs text-muted">
+                          WA: {item.phoneWa || 'Belum diisi'} | {item.sessionCount} sesi
+                        </p>
+                      </div>
+                      {item.status === 'PENDING' ? (
+                        <StatusBadge label="Menunggu" tone="warning" />
+                      ) : (
+                        <span className="dose-stamp">
+                          {item.status === 'SENT' ? 'Terkirim' : 'Disalin'}
+                        </span>
+                      )}
                     </div>
-                    {item.status === 'PENDING' ? (
-                      <StatusBadge label="Menunggu" tone="warning" />
-                    ) : (
-                      <span className="dose-stamp">
-                        {item.status === 'SENT' ? 'Terkirim' : 'Disalin'}
-                      </span>
-                    )}
-                  </div>
 
-                  <div className="dose-slip-divider" />
+                    <div className="dose-slip-divider" />
 
-                  <pre className="whitespace-pre-wrap font-body text-xs leading-relaxed text-ink-2">
-                    {item.messageBody}
-                  </pre>
+                    <pre className="whitespace-pre-wrap font-body text-xs leading-relaxed text-ink-2">
+                      {item.messageBody}
+                    </pre>
 
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={hardConflicts.length > 0}
-                      onClick={() => void handleOpenWhatsApp(item)}
-                      className="btn-soft btn-sm"
-                    >
-                      Buka WhatsApp Desktop
-                    </button>
-                    <button
-                      type="button"
-                      disabled={hardConflicts.length > 0}
-                      onClick={() => void handleCopyMessage(item)}
-                      className="btn-secondary btn-sm"
-                    >
-                      Salin Pesan
-                    </button>
-                  </div>
-                </article>
-              ))}
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={hardConflicts.length > 0 || missingPhone}
+                        title={
+                          missingPhone ? 'Nomor WhatsApp penerima belum diisi di Master Data' : undefined
+                        }
+                        onClick={() => void handleOpenWhatsApp(item)}
+                        className="btn-soft btn-sm whitespace-nowrap"
+                      >
+                        Buka WhatsApp Desktop
+                      </button>
+                      <button
+                        type="button"
+                        disabled={hardConflicts.length > 0}
+                        onClick={() => void handleCopyMessage(item)}
+                        className="btn-secondary btn-sm whitespace-nowrap"
+                      >
+                        Salin Pesan
+                      </button>
+                      {missingPhone && (
+                        <span className="text-xs text-muted">(Isi nomor WA di Master Data)</span>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
             </div>
           )}
         </section>
@@ -389,6 +505,15 @@ export function DailySchedulePage({ defaultDate }: DailySchedulePageProps) {
         rooms={rooms}
         onClose={() => setModalOpen(false)}
         onSaved={() => void load()}
+      />
+
+      <TutorLeaveModal
+        open={leaveModalOpen}
+        defaultDate={date}
+        filterScope={date}
+        tutors={tutors}
+        onClose={() => setLeaveModalOpen(false)}
+        onChanged={() => void load()}
       />
     </div>
   )

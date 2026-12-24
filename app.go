@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -14,13 +16,16 @@ import (
 	"sistem-pencatatan/internal/excel"
 	"sistem-pencatatan/internal/models"
 	"sistem-pencatatan/internal/scheduler"
+	"sistem-pencatatan/internal/updater"
 	"sistem-pencatatan/internal/whatsapp"
 )
 
 // App exposes backend operations to the Wails React desktop UI.
 type App struct {
-	ctx   context.Context
-	store *db.Store
+	ctx      context.Context
+	store    *db.Store
+	updateMu sync.Mutex
+	updating bool
 }
 
 func NewApp(store *db.Store) *App {
@@ -112,6 +117,114 @@ func (a *App) RestoreDatabaseDialog() (string, error) {
 
 func (a *App) GetDBPath() string {
 	return a.store.DBPath
+}
+
+// GetAppVersion returns the build-injected application version.
+func (a *App) GetAppVersion() string {
+	return AppVersion
+}
+
+// OpenExternalURL opens an HTTPS link in the user's default browser.
+func (a *App) OpenExternalURL(url string) {
+	trimmed := strings.TrimSpace(url)
+	if a.ctx != nil && strings.HasPrefix(trimmed, "https://") {
+		runtime.BrowserOpenURL(a.ctx, trimmed)
+	}
+}
+
+// CheckForUpdates checks the public GitHub repository for a newer release.
+func (a *App) CheckForUpdates() (models.AppUpdateInfo, error) {
+	exePath, _ := os.Executable()
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return updater.NewService(AppVersion).CheckForUpdates(ctx, exePath)
+}
+
+// ApplyAppUpdate backs up the SQLite database first, downloads and verifies the latest release,
+// spawns the detached updater helper, and schedules a clean shutdown.
+func (a *App) ApplyAppUpdate() (models.AppUpdateResult, error) {
+	a.updateMu.Lock()
+	if a.updating {
+		a.updateMu.Unlock()
+		return models.AppUpdateResult{}, fmt.Errorf("proses pembaruan sedang berjalan")
+	}
+	a.updating = true
+	a.updateMu.Unlock()
+
+	defer func() {
+		a.updateMu.Lock()
+		a.updating = false
+		a.updateMu.Unlock()
+	}()
+
+	emit := func(p models.AppUpdateProgress) {
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "update:progress", p)
+		}
+	}
+
+	info, err := a.CheckForUpdates()
+	if err != nil {
+		return models.AppUpdateResult{}, err
+	}
+	if !info.UpdateAvailable {
+		return models.AppUpdateResult{}, fmt.Errorf("aplikasi sudah menggunakan versi terbaru (%s)", AppVersion)
+	}
+
+	emit(models.AppUpdateProgress{
+		Stage:   "backup",
+		Message: "Membuat backup otomatis database SQLite sebelum update...",
+		Percent: 10,
+	})
+
+	cfg, _ := a.store.GetSettings()
+	backups, err := updater.CreatePreUpdateBackups(a.store.DBPath, cfg.BackupDir, AppVersion, a.store.BackupDatabase)
+	if err != nil {
+		return models.AppUpdateResult{}, err
+	}
+
+	a.store.LogAudit("SYSTEM", 0, "UPDATE", fmt.Sprintf("Auto-update %s -> %s (backup: %s)", AppVersion, info.LatestVersion, strings.Join(backups, ", ")))
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return models.AppUpdateResult{}, fmt.Errorf("gagal mendeteksi lokasi file aplikasi saat ini: %w", err)
+	}
+
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	svc := updater.NewService(AppVersion)
+	if err := svc.PrepareAndLaunchUpdate(ctx, info, exePath, os.Getpid(), emit); err != nil {
+		return models.AppUpdateResult{}, err
+	}
+
+	time.AfterFunc(900*time.Millisecond, func() {
+		if a.store != nil {
+			_ = a.store.Close()
+		}
+		if a.ctx != nil {
+			runtime.Quit(a.ctx)
+		}
+	})
+
+	willRestart := info.InstallMode == "portable"
+	msg := fmt.Sprintf("Backup berhasil disimpan dan update ke %s sedang dipasang. Aplikasi akan menutup sebentar dan membuka ulang otomatis.", info.LatestVersion)
+	if !willRestart {
+		msg = fmt.Sprintf("Backup berhasil disimpan. Aplikasi akan menutup sebentar lalu menjalankan installer %s.", info.LatestVersion)
+	}
+
+	return models.AppUpdateResult{
+		Success:       true,
+		TargetVersion: info.LatestVersion,
+		InstallMode:   info.InstallMode,
+		BackupPaths:   backups,
+		Message:       msg,
+		WillRestart:   willRestart,
+	}, nil
 }
 
 // --- Master Data ---
@@ -211,6 +324,7 @@ func (a *App) GetMonthlySummary(monthYear string) (models.MonthlySummary, error)
 	draftCount := 0
 	pubCount := 0
 	conflicts := 0
+	tutorLeaves := 0
 	for _, s := range sessions {
 		if s.MonthStatus == "PUBLISHED" {
 			pubCount++
@@ -219,6 +333,9 @@ func (a *App) GetMonthlySummary(monthYear string) (models.MonthlySummary, error)
 		}
 		if s.KebumenConflictLevel != "NONE" && s.ExecutionStatus != "CANCELLED" && s.ExecutionStatus != "RESCHEDULED" {
 			conflicts++
+		}
+		if s.TutorOnLeave && s.ExecutionStatus != "CANCELLED" && s.ExecutionStatus != "RESCHEDULED" {
+			tutorLeaves++
 		}
 	}
 	if len(sessions) > 0 && draftCount == 0 {
@@ -239,6 +356,7 @@ func (a *App) GetMonthlySummary(monthYear string) (models.MonthlySummary, error)
 		FreelanceAvgSessions:  fAvg,
 		ContractPriorityAlert: pAlert,
 		TotalConflicts:        conflicts,
+		TotalTutorLeaves:      tutorLeaves,
 	}, nil
 }
 
@@ -296,7 +414,44 @@ func (a *App) RankTutorsForSlot(subjectID int64, date, startTime, endTime string
 			counts[s.TutorID]++
 		}
 	}
-	return scheduler.RankTutorCandidates(subjectID, date, startTime, endTime, excludeSessionID, tutors, existing, kebumen, settings.TravelBufferMinutes, counts), nil
+	candidates := scheduler.RankTutorCandidates(subjectID, date, startTime, endTime, excludeSessionID, tutors, existing, kebumen, settings.TravelBufferMinutes, counts)
+	leaves, _ := a.store.GetTutorLeaves(date)
+	if len(leaves) > 0 {
+		for i := range candidates {
+			matched := scheduler.FindMatchingTutorLeaves(leaves, candidates[i].TutorID, date, excludeSessionID, startTime, endTime)
+			if len(matched) > 0 {
+				_, _, reasonText := scheduler.SummarizeTutorLeaves(matched)
+				candidates[i].OnLeave = true
+				candidates[i].LeaveReason = reasonText
+			}
+		}
+		sort.SliceStable(candidates, func(i, j int) bool {
+			// Keep available non-leave tutors ahead of available on-leave tutors.
+			if candidates[i].Available && candidates[j].Available && candidates[i].OnLeave != candidates[j].OnLeave {
+				return !candidates[i].OnLeave
+			}
+			return false
+		})
+	}
+	return candidates, nil
+}
+
+// --- Tutor Leaves (Tentor Izin) ---
+
+func (a *App) GetTutorLeaves(monthOrDate string) ([]models.TutorLeave, error) {
+	return a.store.GetTutorLeaves(monthOrDate)
+}
+
+func (a *App) SaveTutorLeave(leave models.TutorLeave) (int64, error) {
+	return a.store.SaveTutorLeave(leave)
+}
+
+func (a *App) DeleteTutorLeave(id int64) error {
+	return a.store.DeleteTutorLeave(id)
+}
+
+func (a *App) PreviewTutorLeaveConflicts(tutorID int64, date string, sessionID int64, startTime, endTime string) ([]models.ScheduleSession, error) {
+	return a.store.PreviewTutorLeaveConflicts(tutorID, date, sessionID, startTime, endTime)
 }
 
 // --- Daily Share (WhatsApp Desktop & Clipboard) ---

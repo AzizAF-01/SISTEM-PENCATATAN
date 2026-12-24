@@ -62,6 +62,20 @@ export interface KebumenSchedule {
   notes: string
 }
 
+export interface TutorLeave {
+  id: number
+  tutorId: number
+  tutorName: string
+  date: string
+  sessionId: number
+  sessionLabel: string
+  startTime: string
+  endTime: string
+  reason: string
+  createdAt: string
+  conflictCount: number
+}
+
 export interface ScheduleSession {
   id: number
   classGroupId: number
@@ -82,6 +96,10 @@ export interface ScheduleSession {
   notes: string
   kebumenConflictLevel: 'NONE' | 'BUFFER_WARNING' | 'HARD_BLOCK'
   kebumenConflictDetail: string
+  tutorOnLeave?: boolean
+  tutorLeaveId?: number
+  tutorLeaveSession?: string
+  tutorLeaveReason?: string
 }
 
 export interface WeekExemption {
@@ -200,6 +218,7 @@ export interface MonthlySummary {
   freelanceAvgSessions: number
   contractPriorityAlert: string
   totalConflicts: number
+  totalTutorLeaves?: number
 }
 
 export interface DailyShareItem {
@@ -225,6 +244,8 @@ export interface TutorCandidate {
   kebumenDetail: string
   recommendedPriority: number
   available: boolean
+  onLeave?: boolean
+  leaveReason?: string
 }
 
 export interface RequestImpactPreview {
@@ -287,4 +308,34 @@ export interface BranchComparisonSummary {
   longGapCount: number
   safeTransitionCount: number
   rows: BranchComparisonRow[]
+}
+
+export interface AppUpdateInfo {
+  currentVersion: string
+  latestVersion: string
+  updateAvailable: boolean
+  releaseName: string
+  releaseNotes: string
+  publishedAt: string
+  releaseUrl: string
+  installMode: 'portable' | 'installer' | string
+  assetName: string
+  assetSize: number
+  downloadUrl: string
+  checksumUrl: string
+}
+
+export interface AppUpdateProgress {
+  stage: 'backup' | 'download' | 'verify' | 'extract' | 'apply' | string
+  message: string
+  percent: number
+}
+
+export interface AppUpdateResult {
+  success: boolean
+  targetVersion: string
+  installMode: string
+  backupPaths: string[]
+  message: string
+  willRestart: boolean
 }

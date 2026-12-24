@@ -214,6 +214,18 @@ func (s *Store) migrate() error {
 		detail TEXT NOT NULL,
 		created_at TEXT NOT NULL
 	);
+
+	CREATE TABLE IF NOT EXISTS tutor_leaves (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		tutor_id INTEGER NOT NULL REFERENCES tutors(id) ON DELETE CASCADE,
+		date TEXT NOT NULL,
+		session_id INTEGER REFERENCES schedule_sessions(id) ON DELETE SET NULL,
+		session_label TEXT NOT NULL DEFAULT '',
+		start_time TEXT NOT NULL DEFAULT '',
+		end_time TEXT NOT NULL DEFAULT '',
+		reason TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT ''
+	);
 	`
 	if _, err := s.DB.Exec(schema); err != nil {
 		return err
@@ -723,6 +735,7 @@ func (s *Store) querySessions(whereClause string, arg any) ([]models.ScheduleSes
 
 	settings, _ := s.GetSettings()
 	kebumenAll, _ := s.GetKebumenSchedules("")
+	leavesAll, _ := s.getTutorLeavesRaw("")
 	for i := range sessions {
 		if sessions[i].ExecutionStatus == "CANCELLED" || sessions[i].ExecutionStatus == "RESCHEDULED" {
 			continue
@@ -737,8 +750,231 @@ func (s *Store) querySessions(whereClause string, arg any) ([]models.ScheduleSes
 		)
 		sessions[i].KebumenConflictLevel = lvl
 		sessions[i].KebumenConflictDetail = det
+
+		matchedLeaves := scheduler.FindMatchingTutorLeaves(
+			leavesAll,
+			sessions[i].TutorID,
+			sessions[i].Date,
+			sessions[i].ID,
+			sessions[i].StartTime,
+			sessions[i].EndTime,
+		)
+		if len(matchedLeaves) > 0 {
+			lvID, lvSess, lvReason := scheduler.SummarizeTutorLeaves(matchedLeaves)
+			sessions[i].TutorOnLeave = true
+			sessions[i].TutorLeaveID = lvID
+			sessions[i].TutorLeaveSession = lvSess
+			sessions[i].TutorLeaveReason = lvReason
+		}
 	}
 	return sessions, nil
+}
+
+func (s *Store) getTutorLeavesRaw(monthOrDate string) ([]models.TutorLeave, error) {
+	base := `
+		SELECT tl.id, tl.tutor_id, t.name, tl.date, tl.session_id,
+		       tl.session_label, tl.start_time, tl.end_time, tl.reason, tl.created_at
+		FROM tutor_leaves tl
+		JOIN tutors t ON t.id = tl.tutor_id
+	`
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	trimmed := strings.TrimSpace(monthOrDate)
+	switch len(trimmed) {
+	case 0:
+		rows, err = s.DB.Query(base + ` ORDER BY tl.date ASC, tl.start_time ASC, tl.id ASC`)
+	case 7:
+		rows, err = s.DB.Query(base+` WHERE substr(tl.date, 1, 7) = ? ORDER BY tl.date ASC, tl.start_time ASC, tl.id ASC`, trimmed)
+	default:
+		rows, err = s.DB.Query(base+` WHERE tl.date = ? ORDER BY tl.date ASC, tl.start_time ASC, tl.id ASC`, trimmed)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []models.TutorLeave
+	for rows.Next() {
+		var lv models.TutorLeave
+		var sessID sql.NullInt64
+		if err := rows.Scan(
+			&lv.ID, &lv.TutorID, &lv.TutorName, &lv.Date, &sessID,
+			&lv.SessionLabel, &lv.StartTime, &lv.EndTime, &lv.Reason, &lv.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if sessID.Valid {
+			lv.SessionID = sessID.Int64
+		}
+		out = append(out, lv)
+	}
+	return out, nil
+}
+
+// GetTutorLeaves returns tutor leaves filtered by empty (all), YYYY-MM, or YYYY-MM-DD with active conflict counts.
+func (s *Store) GetTutorLeaves(monthOrDate string) ([]models.TutorLeave, error) {
+	leaves, err := s.getTutorLeavesRaw(monthOrDate)
+	if err != nil {
+		return nil, err
+	}
+	if len(leaves) == 0 {
+		return leaves, nil
+	}
+
+	type liteSession struct {
+		id        int64
+		tutorID   int64
+		date      string
+		startTime string
+		endTime   string
+	}
+	var (
+		sRows *sql.Rows
+		sErr  error
+	)
+	trimmed := strings.TrimSpace(monthOrDate)
+	sBase := `SELECT id, tutor_id, date, start_time, end_time FROM schedule_sessions WHERE execution_status NOT IN ('CANCELLED', 'RESCHEDULED')`
+	switch len(trimmed) {
+	case 0:
+		sRows, sErr = s.DB.Query(sBase)
+	case 7:
+		sRows, sErr = s.DB.Query(sBase+` AND substr(date, 1, 7) = ?`, trimmed)
+	default:
+		sRows, sErr = s.DB.Query(sBase+` AND date = ?`, trimmed)
+	}
+	if sErr != nil {
+		return leaves, nil
+	}
+	defer sRows.Close()
+
+	var sessions []liteSession
+	for sRows.Next() {
+		var ls liteSession
+		if err := sRows.Scan(&ls.id, &ls.tutorID, &ls.date, &ls.startTime, &ls.endTime); err == nil {
+			sessions = append(sessions, ls)
+		}
+	}
+
+	for i := range leaves {
+		count := 0
+		for _, ls := range sessions {
+			if scheduler.MatchesTutorLeave(leaves[i], ls.tutorID, ls.date, ls.id, ls.startTime, ls.endTime) {
+				count++
+			}
+		}
+		leaves[i].ConflictCount = count
+	}
+	return leaves, nil
+}
+
+// SaveTutorLeave inserts or updates a tutor leave record and logs an audit entry.
+func (s *Store) SaveTutorLeave(leave models.TutorLeave) (int64, error) {
+	if leave.TutorID <= 0 {
+		return 0, fmt.Errorf("tentor wajib dipilih")
+	}
+	leave.Date = strings.TrimSpace(leave.Date)
+	if _, err := time.Parse("2006-01-02", leave.Date); err != nil {
+		return 0, fmt.Errorf("tanggal izin tidak valid (gunakan format YYYY-MM-DD)")
+	}
+	leave.Reason = strings.TrimSpace(leave.Reason)
+	if leave.Reason == "" {
+		return 0, fmt.Errorf("catatan atau alasan izin wajib diisi")
+	}
+
+	leave.StartTime = strings.TrimSpace(leave.StartTime)
+	leave.EndTime = strings.TrimSpace(leave.EndTime)
+	if leave.StartTime != "" || leave.EndTime != "" {
+		sMin, err1 := scheduler.ParseMinutes(leave.StartTime)
+		eMin, err2 := scheduler.ParseMinutes(leave.EndTime)
+		if err1 != nil || err2 != nil {
+			return 0, fmt.Errorf("format jam mulai dan jam selesai izin harus HH:MM")
+		}
+		if eMin <= sMin {
+			return 0, fmt.Errorf("jam selesai izin harus lebih besar dari jam mulai")
+		}
+	}
+
+	leave.SessionLabel = strings.TrimSpace(leave.SessionLabel)
+	if leave.SessionLabel == "" {
+		if leave.SessionID == 0 && leave.StartTime == "" && leave.EndTime == "" {
+			leave.SessionLabel = "Semua Sesi (Seharian)"
+		} else if leave.StartTime != "" && leave.EndTime != "" {
+			leave.SessionLabel = fmt.Sprintf("Sesi %s-%s", leave.StartTime, leave.EndTime)
+		} else {
+			leave.SessionLabel = "Sesi Tertentu"
+		}
+	}
+
+	var sessIDArg any
+	if leave.SessionID > 0 {
+		sessIDArg = leave.SessionID
+	} else {
+		sessIDArg = nil
+	}
+
+	if leave.ID == 0 {
+		createdAt := time.Now().Format("2006-01-02 15:04:05")
+		res, err := s.DB.Exec(`
+			INSERT INTO tutor_leaves (tutor_id, date, session_id, session_label, start_time, end_time, reason, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, leave.TutorID, leave.Date, sessIDArg, leave.SessionLabel, leave.StartTime, leave.EndTime, leave.Reason, createdAt)
+		if err != nil {
+			return 0, err
+		}
+		id, _ := res.LastInsertId()
+		s.LogAudit("TUTOR_LEAVE", id, "CREATE", fmt.Sprintf("Catat izin tentor #%d tanggal %s (%s): %s", leave.TutorID, leave.Date, leave.SessionLabel, leave.Reason))
+		return id, nil
+	}
+
+	_, err := s.DB.Exec(`
+		UPDATE tutor_leaves
+		SET tutor_id = ?, date = ?, session_id = ?, session_label = ?, start_time = ?, end_time = ?, reason = ?
+		WHERE id = ?
+	`, leave.TutorID, leave.Date, sessIDArg, leave.SessionLabel, leave.StartTime, leave.EndTime, leave.Reason, leave.ID)
+	if err == nil {
+		s.LogAudit("TUTOR_LEAVE", leave.ID, "UPDATE", fmt.Sprintf("Ubah izin tentor #%d tanggal %s (%s): %s", leave.TutorID, leave.Date, leave.SessionLabel, leave.Reason))
+	}
+	return leave.ID, err
+}
+
+// DeleteTutorLeave deletes a tutor leave record by ID.
+func (s *Store) DeleteTutorLeave(id int64) error {
+	_, err := s.DB.Exec(`DELETE FROM tutor_leaves WHERE id = ?`, id)
+	if err == nil {
+		s.LogAudit("TUTOR_LEAVE", id, "DELETE", "Hapus catatan izin tentor")
+	}
+	return err
+}
+
+// PreviewTutorLeaveConflicts returns active sessions on the specified date that conflict with a proposed leave.
+func (s *Store) PreviewTutorLeaveConflicts(tutorID int64, date string, sessionID int64, startTime, endTime string) ([]models.ScheduleSession, error) {
+	trimmedDate := strings.TrimSpace(date)
+	if tutorID <= 0 || len(trimmedDate) < 10 {
+		return []models.ScheduleSession{}, nil
+	}
+	sessions, err := s.GetSessionsByDate(trimmedDate)
+	if err != nil {
+		return nil, err
+	}
+	probe := models.TutorLeave{
+		TutorID:   tutorID,
+		Date:      trimmedDate,
+		SessionID: sessionID,
+		StartTime: strings.TrimSpace(startTime),
+		EndTime:   strings.TrimSpace(endTime),
+	}
+	var conflicts []models.ScheduleSession
+	for _, sess := range sessions {
+		if sess.ExecutionStatus == "CANCELLED" || sess.ExecutionStatus == "RESCHEDULED" {
+			continue
+		}
+		if scheduler.MatchesTutorLeave(probe, sess.TutorID, sess.Date, sess.ID, sess.StartTime, sess.EndTime) {
+			conflicts = append(conflicts, sess)
+		}
+	}
+	return conflicts, nil
 }
 
 // ValidateAndSaveSession checks internal conflicts, Kebumen conflicts, and Contract priority before saving.
@@ -772,6 +1008,22 @@ func (s *Store) ValidateAndSaveSession(sess models.ScheduleSession, confirmWarni
 	}
 
 	val := scheduler.ValidateSession(sess, existing, kebumen, tutors, settings, counts)
+	if val.Allowed && sess.ExecutionStatus != "CANCELLED" && sess.ExecutionStatus != "RESCHEDULED" {
+		leavesOnDate, _ := s.getTutorLeavesRaw(sess.Date)
+		matched := scheduler.FindMatchingTutorLeaves(leavesOnDate, sess.TutorID, sess.Date, sess.ID, sess.StartTime, sess.EndTime)
+		if len(matched) > 0 {
+			_, lvSess, lvReason := scheduler.SummarizeTutorLeaves(matched)
+			tutorName := fmt.Sprintf("Tentor #%d", sess.TutorID)
+			for _, t := range tutors {
+				if t.ID == sess.TutorID {
+					tutorName = t.Name
+					break
+				}
+			}
+			val.Warnings = append(val.Warnings, fmt.Sprintf("Tentor %s terdaftar IZIN pada %s (%s): %s. Pertimbangkan mengganti tentor.", tutorName, sess.Date, lvSess, lvReason))
+			val.RequiresConfirm = true
+		}
+	}
 	if !val.Allowed {
 		return val, nil
 	}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getAppAPI } from '../api/client'
 import type { DashboardSummary } from '../types'
 import { StatusBadge } from '../components/StatusBadge'
+import { TutorLeaveBadge } from '../components/TutorLeaveBadge'
 import { SplitPanelSkeleton, StatStripSkeleton } from '../components/Skeleton'
 
 interface DashboardPageProps {
@@ -95,6 +96,9 @@ export function DashboardPage({ todayDate, onNavigate }: DashboardPageProps) {
 
   const totalSessionsToday = (data.todaySessions || []).length
   const conflictsCount = (data.todayConflicts || []).length
+  const todayLeaveConflicts = (data.todaySessions || []).filter(
+    (s) => s.tutorOnLeave && s.executionStatus !== 'CANCELLED' && s.executionStatus !== 'RESCHEDULED'
+  )
   const maxWorkload = Math.max(
     1,
     ...(data.tutorWorkloads || []).map((w) => w.sessionCount)
@@ -158,6 +162,43 @@ export function DashboardPage({ todayDate, onNavigate }: DashboardPageProps) {
               type="button"
               onClick={() => onNavigate('daily')}
               className="btn-danger btn-sm shrink-0 whitespace-nowrap"
+            >
+              Selesaikan di Jadwal Harian
+            </button>
+          </div>
+        </section>
+      )}
+
+      {todayLeaveConflicts.length > 0 && (
+        <section
+          aria-label="Peringatan tentor izin hari ini"
+          className="rounded-card border border-warn-rule bg-warn-soft p-4"
+        >
+          <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base font-bold text-danger-ink">
+                Perhatian Hari Ini: {todayLeaveConflicts.length} Sesi dengan Tentor Izin
+              </h2>
+              <ul className="mt-2 divide-y divide-warn-rule text-sm text-warn-ink">
+                {todayLeaveConflicts.map((s) => (
+                  <li key={s.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-1.5 first:pt-0 last:pb-0">
+                    <span className="mono-figure font-medium text-ink">
+                      {s.startTime}-{s.endTime}
+                    </span>
+                    <span className="font-medium text-ink">
+                      Kelas {s.className} ({s.subjectCode})
+                    </span>
+                    <span>
+                      Tentor {s.tutorName}: {s.tutorLeaveReason || 'Terdaftar izin'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('daily')}
+              className="btn-secondary btn-sm shrink-0 whitespace-nowrap"
             >
               Selesaikan di Jadwal Harian
             </button>
@@ -231,14 +272,20 @@ export function DashboardPage({ todayDate, onNavigate }: DashboardPageProps) {
               {/* Mobile stacked ledger (<640px) */}
               <ul className="divide-y divide-rule sm:hidden">
                 {data.todaySessions.map((s) => (
-                  <li key={s.id} className="space-y-1.5 px-4 py-3.5">
-                    <div className="flex items-center justify-between gap-2">
+                  <li
+                    key={s.id}
+                    className={`space-y-1.5 px-4 py-3.5 ${s.tutorOnLeave ? 'bg-warn-soft/50' : ''}`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="mono-figure text-sm font-medium text-ink">
                         {s.startTime}-{s.endTime}
                       </span>
-                      {s.kebumenConflictLevel === 'HARD_BLOCK' && <StatusBadge label="Bentrok / Buffer Kebumen" tone="danger" />}
-                      {s.kebumenConflictLevel === 'BUFFER_WARNING' && <StatusBadge label="Jeda Panjang" tone="warning" />}
-                      {s.kebumenConflictLevel === 'NONE' && <StatusBadge label="Aman" tone="success" />}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {s.tutorOnLeave && <TutorLeaveBadge session={s} />}
+                        {s.kebumenConflictLevel === 'HARD_BLOCK' && <StatusBadge label="Bentrok / Buffer Kebumen" tone="danger" />}
+                        {s.kebumenConflictLevel === 'BUFFER_WARNING' && <StatusBadge label="Jeda Panjang" tone="warning" />}
+                        {s.kebumenConflictLevel === 'NONE' && !s.tutorOnLeave && <StatusBadge label="Aman" tone="success" />}
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-ink">{s.className}</span>
@@ -265,7 +312,12 @@ export function DashboardPage({ todayDate, onNavigate }: DashboardPageProps) {
                   </thead>
                   <tbody className="divide-y divide-rule">
                     {data.todaySessions.map((s) => (
-                      <tr key={s.id} className="transition-colors duration-[var(--dur-micro)] hover:bg-paper">
+                      <tr
+                        key={s.id}
+                        className={`transition-colors duration-[var(--dur-micro)] ${
+                          s.tutorOnLeave ? 'bg-warn-soft/50 hover:bg-warn-soft/80' : 'hover:bg-paper'
+                        }`}
+                      >
                         <td className="mono-figure whitespace-nowrap px-5 py-3 font-medium text-ink">
                           {s.startTime}-{s.endTime}
                         </td>
@@ -278,9 +330,12 @@ export function DashboardPage({ todayDate, onNavigate }: DashboardPageProps) {
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-5 py-3">
-                          {s.kebumenConflictLevel === 'HARD_BLOCK' && <StatusBadge label="Bentrok / Buffer Kebumen" tone="danger" />}
-                          {s.kebumenConflictLevel === 'BUFFER_WARNING' && <StatusBadge label="Jeda Panjang" tone="warning" />}
-                          {s.kebumenConflictLevel === 'NONE' && <StatusBadge label="Aman" tone="success" />}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {s.tutorOnLeave && <TutorLeaveBadge session={s} />}
+                            {s.kebumenConflictLevel === 'HARD_BLOCK' && <StatusBadge label="Bentrok / Buffer Kebumen" tone="danger" />}
+                            {s.kebumenConflictLevel === 'BUFFER_WARNING' && <StatusBadge label="Jeda Panjang" tone="warning" />}
+                            {s.kebumenConflictLevel === 'NONE' && !s.tutorOnLeave && <StatusBadge label="Aman" tone="success" />}
+                          </div>
                         </td>
                       </tr>
                     ))}

@@ -1,5 +1,7 @@
 import type {
   AppSettings,
+  AppUpdateInfo,
+  AppUpdateResult,
   AuditLog,
   BranchComparisonRow,
   BranchComparisonSummary,
@@ -19,6 +21,7 @@ import type {
   Subject,
   Tutor,
   TutorCandidate,
+  TutorLeave,
   TutorWorkloadItem,
   WeeklyComplianceItem,
   SubjectQuotaProgress
@@ -33,6 +36,7 @@ interface DevMockStore {
   quotas: MonthlySubjectQuota[]
   sessions: ScheduleSession[]
   kebumen: KebumenSchedule[]
+  tutorLeaves: TutorLeave[]
   requests: StudentRequest[]
   events: CentralEvent[]
   auditLogs: AuditLog[]
@@ -44,6 +48,21 @@ interface DevMockStore {
 function createInitialStore(): DevMockStore {
   return {
     nextId: 200,
+    tutorLeaves: [
+      {
+        id: 101,
+        tutorId: 2,
+        tutorName: 'Bu Sari Dewi',
+        date: '2026-12-17',
+        sessionId: 0,
+        sessionLabel: 'Semua Sesi (Seharian)',
+        startTime: '',
+        endTime: '',
+        reason: 'Izin acara keluarga mendadak (Contoh)',
+        createdAt: '2026-12-16 09:00:00',
+        conflictCount: 0
+      }
+    ],
     settings: {
       travelBufferMinutes: 30,
       defaultWeeklyTarget: 3,
@@ -574,7 +593,25 @@ export function getDevMockAPI() {
     },
 
     async GetMonthlySummary(monthYear: string): Promise<MonthlySummary> {
-      const sessions = store.sessions.filter((s) => s.date.startsWith(monthYear))
+      const matchesLeave = (lv: TutorLeave, s: ScheduleSession) => {
+        if (lv.tutorId !== s.tutorId || lv.date !== s.date) return false
+        if (lv.sessionId > 0) return lv.sessionId === s.id
+        if (!lv.startTime && !lv.endTime) return true
+        return s.startTime < lv.endTime && lv.startTime < s.endTime
+      }
+      const enrich = (s: ScheduleSession): ScheduleSession => {
+        if (s.executionStatus === 'CANCELLED' || s.executionStatus === 'RESCHEDULED') return s
+        const matched = store.tutorLeaves.filter((lv) => matchesLeave(lv, s))
+        if (!matched.length) return { ...s, tutorOnLeave: false, tutorLeaveId: 0, tutorLeaveSession: '', tutorLeaveReason: '' }
+        return {
+          ...s,
+          tutorOnLeave: true,
+          tutorLeaveId: matched[0].id,
+          tutorLeaveSession: matched.map((m) => m.sessionLabel || 'Semua Sesi (Seharian)').join('; '),
+          tutorLeaveReason: matched.map((m) => m.reason).join('; ')
+        }
+      }
+      const sessions = store.sessions.filter((s) => s.date.startsWith(monthYear)).map(enrich)
       const tutorWorkloads = buildTutorWorkloads(monthYear)
       const contract = tutorWorkloads.filter((w) => w.employmentType === 'CONTRACT')
       const freelance = tutorWorkloads.filter((w) => w.employmentType === 'FREELANCE')
@@ -591,7 +628,8 @@ export function getDevMockAPI() {
         contractAvgSessions: contractAvg,
         freelanceAvgSessions: freelanceAvg,
         contractPriorityAlert: 'Prioritaskan tentor kontrak sebelum menambah jam freelance.',
-        totalConflicts: sessions.filter((s) => s.kebumenConflictLevel === 'HARD_BLOCK').length
+        totalConflicts: sessions.filter((s) => s.kebumenConflictLevel === 'HARD_BLOCK').length,
+        totalTutorLeaves: sessions.filter((s) => s.tutorOnLeave).length
       }
     },
     async SaveSession(sess: Partial<ScheduleSession>, _confirmWarnings: boolean): Promise<SessionValidationResult> {
@@ -650,20 +688,113 @@ export function getDevMockAPI() {
     },
 
     async GetDailySessions(date: string): Promise<ScheduleSession[]> {
-      return store.sessions.filter((s) => s.date === date)
+      return store.sessions
+        .filter((s) => s.date === date)
+        .map((s) => {
+          if (s.executionStatus === 'CANCELLED' || s.executionStatus === 'RESCHEDULED') return s
+          const matched = store.tutorLeaves.filter((lv) => {
+            if (lv.tutorId !== s.tutorId || lv.date !== s.date) return false
+            if (lv.sessionId > 0) return lv.sessionId === s.id
+            if (!lv.startTime && !lv.endTime) return true
+            return s.startTime < lv.endTime && lv.startTime < s.endTime
+          })
+          if (!matched.length) return { ...s, tutorOnLeave: false, tutorLeaveId: 0, tutorLeaveSession: '', tutorLeaveReason: '' }
+          return {
+            ...s,
+            tutorOnLeave: true,
+            tutorLeaveId: matched[0].id,
+            tutorLeaveSession: matched.map((m) => m.sessionLabel || 'Semua Sesi (Seharian)').join('; '),
+            tutorLeaveReason: matched.map((m) => m.reason).join('; ')
+          }
+        })
     },
-    async RankTutorsForSlot(): Promise<TutorCandidate[]> {
-      return store.tutors.map((t, idx) => ({
-        tutorId: t.id,
-        tutorName: t.name,
-        employmentType: t.employmentType,
-        currentMonthCount: store.sessions.filter((s) => s.tutorId === t.id).length,
-        localConflict: '',
-        kebumenLevel: 'NONE',
-        kebumenDetail: '',
-        recommendedPriority: idx + 1,
-        available: true
+    async RankTutorsForSlot(_subjectId: number, date: string, startTime: string, endTime: string, excludeSessionId: number): Promise<TutorCandidate[]> {
+      return store.tutors.map((t, idx) => {
+        const matched = store.tutorLeaves.filter((lv) => {
+          if (lv.tutorId !== t.id || lv.date !== date) return false
+          if (lv.sessionId > 0) {
+            if (excludeSessionId > 0 && lv.sessionId === excludeSessionId) return true
+            return Boolean(lv.startTime && lv.endTime && startTime < lv.endTime && lv.startTime < endTime)
+          }
+          if (!lv.startTime && !lv.endTime) return true
+          return startTime < lv.endTime && lv.startTime < endTime
+        })
+        return {
+          tutorId: t.id,
+          tutorName: t.name,
+          employmentType: t.employmentType,
+          currentMonthCount: store.sessions.filter((s) => s.tutorId === t.id).length,
+          localConflict: '',
+          kebumenLevel: 'NONE',
+          kebumenDetail: '',
+          recommendedPriority: idx + 1,
+          available: true,
+          onLeave: matched.length > 0,
+          leaveReason: matched.map((m) => m.reason).join('; ')
+        }
+      })
+    },
+    async GetTutorLeaves(monthOrDate: string): Promise<TutorLeave[]> {
+      const q = (monthOrDate || '').trim()
+      const filtered = store.tutorLeaves.filter((lv) => {
+        if (!q) return true
+        if (q.length === 7) return lv.date.startsWith(q)
+        return lv.date === q
+      })
+      return filtered.map((lv) => ({
+        ...lv,
+        conflictCount: store.sessions.filter((s) => {
+          if (s.executionStatus === 'CANCELLED' || s.executionStatus === 'RESCHEDULED') return false
+          if (lv.tutorId !== s.tutorId || lv.date !== s.date) return false
+          if (lv.sessionId > 0) return lv.sessionId === s.id
+          if (!lv.startTime && !lv.endTime) return true
+          return s.startTime < lv.endTime && lv.startTime < s.endTime
+        }).length
       }))
+    },
+    async SaveTutorLeave(leave: Partial<TutorLeave>): Promise<number> {
+      const tut = store.tutors.find((t) => t.id === leave.tutorId)
+      const id = leave.id && leave.id > 0 ? leave.id : ++store.nextId
+      const startTime = (leave.startTime || '').trim()
+      const endTime = (leave.endTime || '').trim()
+      const sessionLabel =
+        (leave.sessionLabel || '').trim() ||
+        (startTime && endTime ? `Sesi ${startTime}-${endTime}` : 'Semua Sesi (Seharian)')
+      const next: TutorLeave = {
+        id,
+        tutorId: leave.tutorId || 1,
+        tutorName: tut?.name || 'Tentor',
+        date: (leave.date || '2026-12-17').trim(),
+        sessionId: leave.sessionId || 0,
+        sessionLabel,
+        startTime,
+        endTime,
+        reason: (leave.reason || '').trim(),
+        createdAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        conflictCount: 0
+      }
+      const idx = store.tutorLeaves.findIndex((x) => x.id === id)
+      if (idx >= 0) store.tutorLeaves[idx] = next
+      else store.tutorLeaves.push(next)
+      return id
+    },
+    async DeleteTutorLeave(id: number): Promise<void> {
+      store.tutorLeaves = store.tutorLeaves.filter((x) => x.id !== id)
+    },
+    async PreviewTutorLeaveConflicts(
+      tutorId: number,
+      date: string,
+      sessionId: number,
+      startTime: string,
+      endTime: string
+    ): Promise<ScheduleSession[]> {
+      return store.sessions.filter((s) => {
+        if (s.executionStatus === 'CANCELLED' || s.executionStatus === 'RESCHEDULED') return false
+        if (s.tutorId !== tutorId || s.date !== date) return false
+        if (sessionId > 0) return s.id === sessionId
+        if (!startTime && !endTime) return true
+        return s.startTime < endTime && startTime < s.endTime
+      })
     },
     async GetDailyShareItems(date: string, isUpdate: boolean): Promise<DailyShareItem[]> {
       return buildShareItems(date, isUpdate)
@@ -760,6 +891,7 @@ export function getDevMockAPI() {
       return { importedCount: 0, skippedCount: 0, warnings: [] }
     },
     async PreviewRequestImpact(reqId: number): Promise<RequestImpactPreview> {
+      const req = store.requests.find((r) => r.id === reqId)
       return {
         requestId: reqId,
         canApply: true,
@@ -768,7 +900,13 @@ export function getDevMockAPI() {
         weeklyImpact: 'Menambah 1 sesi pada minggu ke-3 (menuju target 3x/minggu)',
         quotaImpact: 'Mendukung kuota bulanan PM (target 4x)',
         kebumenCheck: 'Tidak ada bentrok jadwal Kebumen pada slot usulan',
-        suggestedTutors: await this.RankTutorsForSlot()
+        suggestedTutors: await this.RankTutorsForSlot(
+          req?.requestedSubjectId || 0,
+          req?.preferredDate || '',
+          req?.preferredStartTime || '',
+          req?.preferredEndTime || '',
+          req?.targetSessionId || 0
+        )
       }
     },
     async ApproveRequest(
@@ -845,7 +983,25 @@ export function getDevMockAPI() {
 
     async GetDashboardSummary(todayDate: string): Promise<DashboardSummary> {
       const month = todayDate.slice(0, 7)
-      const todaySessions = store.sessions.filter((s) => s.date === todayDate)
+      const todaySessions = store.sessions
+        .filter((s) => s.date === todayDate)
+        .map((s) => {
+          if (s.executionStatus === 'CANCELLED' || s.executionStatus === 'RESCHEDULED') return s
+          const matched = store.tutorLeaves.filter((lv) => {
+            if (lv.tutorId !== s.tutorId || lv.date !== s.date) return false
+            if (lv.sessionId > 0) return lv.sessionId === s.id
+            if (!lv.startTime && !lv.endTime) return true
+            return s.startTime < lv.endTime && lv.startTime < s.endTime
+          })
+          if (!matched.length) return { ...s, tutorOnLeave: false, tutorLeaveId: 0, tutorLeaveSession: '', tutorLeaveReason: '' }
+          return {
+            ...s,
+            tutorOnLeave: true,
+            tutorLeaveId: matched[0].id,
+            tutorLeaveSession: matched.map((m) => m.sessionLabel || 'Semua Sesi (Seharian)').join('; '),
+            tutorLeaveReason: matched.map((m) => m.reason).join('; ')
+          }
+        })
       const todayConflicts = todaySessions.filter((s) => s.kebumenConflictLevel === 'HARD_BLOCK')
       const weekly = buildWeeklyCompliance(month)
       const tutorWorkloads = buildTutorWorkloads(month)
@@ -1003,6 +1159,40 @@ export function getDevMockAPI() {
     },
     async ExportBranchComparisonDialog(monthYear: string): Promise<string> {
       return `C:\\Users\\Admin\\Documents\\perbandingan-gombong-kebumen-${monthYear}.xlsx`
+    },
+    async GetAppVersion(): Promise<string> {
+      return 'v0.3.0'
+    },
+    async CheckForUpdates(): Promise<AppUpdateInfo> {
+      return {
+        currentVersion: 'v0.3.0',
+        latestVersion: 'v0.3.0',
+        updateAvailable: false,
+        releaseName: 'Sistem Pencatatan Akademik v0.3.0',
+        releaseNotes: 'Versi simulasi pengembangan sudah terbaru.',
+        publishedAt: '2026-12-24T00:00:00Z',
+        releaseUrl: 'https://github.com/AzizAF-01/SISTEM-PENCATATAN/releases',
+        installMode: 'portable',
+        assetName: 'sistem-pencatatan-v0.3.0-windows-amd64-portable.zip',
+        assetSize: 0,
+        downloadUrl: '',
+        checksumUrl: ''
+      }
+    },
+    async ApplyAppUpdate(): Promise<AppUpdateResult> {
+      return {
+        success: true,
+        targetVersion: 'v0.3.0',
+        installMode: 'portable',
+        backupPaths: ['%LocalAppData%\\SistemPencatatanAkademik\\backups\\pencatatan-pre-update-v0.3.0-mock.db'],
+        message: 'Mode dev mock: simulasi backup dan pembaruan berhasil (browser tidak ditutup).',
+        willRestart: false
+      }
+    },
+    async OpenExternalURL(url: string): Promise<void> {
+      if (url.startsWith('https://')) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
     }
   }
 }

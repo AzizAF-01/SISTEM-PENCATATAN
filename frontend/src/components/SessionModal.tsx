@@ -40,6 +40,8 @@ export function SessionModal({
   const [notes, setNotes] = useState('')
 
   const [candidates, setCandidates] = useState<TutorCandidate[]>([])
+  const [candidateLoading, setCandidateLoading] = useState(false)
+  const [candidateError, setCandidateError] = useState('')
   const [hardErrors, setHardErrors] = useState<string[]>([])
   const [warnings, setWarnings] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
@@ -48,6 +50,7 @@ export function SessionModal({
     if (!open) return
     setHardErrors([])
     setWarnings([])
+    setCandidateError('')
     setClassGroupId(initialSession?.classGroupId || classes[0]?.id || 0)
     setSubjectId(initialSession?.subjectId || subjects[0]?.id || 0)
     setTutorId(initialSession?.tutorId || 0)
@@ -61,7 +64,17 @@ export function SessionModal({
 
   useEffect(() => {
     if (!open || !date || !startTime || !endTime) return
+    if (startTime >= endTime) {
+      setCandidates([])
+      setCandidateLoading(false)
+      setCandidateError('Jam selesai harus lebih besar dari jam mulai untuk memeriksa ketersediaan tentor.')
+      return
+    }
+
+    let cancelled = false
     const loadCandidates = async () => {
+      setCandidateLoading(true)
+      setCandidateError('')
       try {
         const list = await getAppAPI().RankTutorsForSlot(
           subjectId,
@@ -70,20 +83,53 @@ export function SessionModal({
           endTime,
           initialSession?.id || 0
         )
+        if (cancelled) return
         const safeList = list || []
         setCandidates(safeList)
-        if (!tutorId && safeList.length > 0) {
-          const firstAvail = safeList.find((c) => c.available) || safeList[0]
-          setTutorId(firstAvail.tutorId)
-        }
-      } catch {
+        setTutorId((prev) => {
+          if (prev > 0) return prev
+          if (safeList.length > 0) {
+            const firstAvail = safeList.find((c) => c.available) || safeList[0]
+            return firstAvail.tutorId
+          }
+          return 0
+        })
+      } catch (err) {
+        if (cancelled) return
         setCandidates([])
+        setCandidateError(err instanceof Error ? err.message : 'Gagal memuat rekomendasi tentor untuk slot ini.')
+      } finally {
+        if (!cancelled) setCandidateLoading(false)
       }
     }
     void loadCandidates()
+
+    return () => {
+      cancelled = true
+    }
   }, [open, subjectId, date, startTime, endTime, initialSession?.id])
 
+  const resetValidationFeedback = () => {
+    if (hardErrors.length > 0) setHardErrors([])
+    if (warnings.length > 0) setWarnings([])
+  }
+
   const submit = async (confirmWarnings: boolean) => {
+    const validationErrors: string[] = []
+    if (classGroupId <= 0) validationErrors.push('Kelas wajib dipilih.')
+    if (subjectId <= 0) validationErrors.push('Mata pelajaran wajib dipilih.')
+    if (!date) validationErrors.push('Tanggal sesi wajib diisi.')
+    if (!startTime || !endTime || startTime >= endTime) {
+      validationErrors.push('Jam selesai harus lebih besar dari jam mulai.')
+    }
+    if (tutorId <= 0) validationErrors.push('Tentor wajib dipilih.')
+    if (roomId <= 0) validationErrors.push('Ruangan wajib dipilih.')
+
+    if (validationErrors.length > 0) {
+      setHardErrors(validationErrors)
+      return
+    }
+
     setSaving(true)
     setHardErrors([])
     try {
@@ -99,7 +145,7 @@ export function SessionModal({
           endTime,
           monthStatus: initialSession?.monthStatus || 'DRAFT',
           executionStatus,
-          notes
+          notes: notes.trim()
         },
         confirmWarnings
       )
@@ -121,10 +167,14 @@ export function SessionModal({
     }
   }
 
+  const selectedCandidate = candidates.find((c) => c.tutorId === tutorId)
+  const awaitingWarningConfirm = warnings.length > 0 && hardErrors.length === 0
+
   return (
     <Modal
       open={open}
       onClose={onClose}
+      preventClose={saving}
       title={initialSession?.id ? 'Edit Sesi Jadwal' : 'Tambah Sesi Jadwal Baru'}
       subtitle="Rekomendasi tentor otomatis mengutamakan Tentor Kontrak yang bebas bentrok Cabang Kebumen."
     >
@@ -140,7 +190,7 @@ export function SessionModal({
           </div>
         )}
 
-        {warnings.length > 0 && hardErrors.length === 0 && (
+        {awaitingWarningConfirm && (
           <div className="rounded-input border border-warn-rule bg-warn-soft p-3.5 text-sm text-warn-ink">
             <p className="font-medium">Peringatan Kebijakan Jadwal:</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -159,6 +209,7 @@ export function SessionModal({
               </button>
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setWarnings([])}
                 className="btn-secondary btn-sm"
               >
@@ -176,7 +227,10 @@ export function SessionModal({
             <select
               id={`${baseId}-cls`}
               value={classGroupId}
-              onChange={(e) => setClassGroupId(Number(e.target.value))}
+              onChange={(e) => {
+                setClassGroupId(Number(e.target.value))
+                resetValidationFeedback()
+              }}
               className="field"
             >
               <option value={0}>Pilih kelas…</option>
@@ -194,7 +248,10 @@ export function SessionModal({
             <select
               id={`${baseId}-sub`}
               value={subjectId}
-              onChange={(e) => setSubjectId(Number(e.target.value))}
+              onChange={(e) => {
+                setSubjectId(Number(e.target.value))
+                resetValidationFeedback()
+              }}
               className="field"
             >
               <option value={0}>Pilih mapel…</option>
@@ -216,7 +273,10 @@ export function SessionModal({
               id={`${baseId}-date`}
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setDate(e.target.value)
+                resetValidationFeedback()
+              }}
               className="field mono-figure"
             />
           </div>
@@ -228,7 +288,10 @@ export function SessionModal({
               id={`${baseId}-start`}
               type="time"
               value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
+              onChange={(e) => {
+                setStartTime(e.target.value)
+                resetValidationFeedback()
+              }}
               className="field mono-figure"
             />
           </div>
@@ -240,7 +303,10 @@ export function SessionModal({
               id={`${baseId}-end`}
               type="time"
               value={endTime}
-              onChange={(e) => setEndTime(e.target.value)}
+              onChange={(e) => {
+                setEndTime(e.target.value)
+                resetValidationFeedback()
+              }}
               className="field mono-figure"
             />
           </div>
@@ -253,7 +319,10 @@ export function SessionModal({
           <select
             id={`${baseId}-tutor`}
             value={tutorId}
-            onChange={(e) => setTutorId(Number(e.target.value))}
+            onChange={(e) => {
+              setTutorId(Number(e.target.value))
+              resetValidationFeedback()
+            }}
             className="field"
           >
             <option value={0}>Pilih tentor…</option>
@@ -261,9 +330,11 @@ export function SessionModal({
               const typeLabel = c.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'
               const statusTag = !c.available
                 ? `BENTROK: ${c.localConflict || c.kebumenDetail}`
-                : c.kebumenLevel === 'BUFFER_WARNING'
-                  ? `BUFFER: ${c.kebumenDetail}`
-                  : 'Aman'
+                : c.onLeave
+                  ? `IZIN: ${c.leaveReason || 'Terdaftar izin'}`
+                  : c.kebumenLevel === 'BUFFER_WARNING'
+                    ? `BUFFER: ${c.kebumenDetail}`
+                    : 'Aman'
               return (
                 <option key={c.tutorId} value={c.tutorId}>
                   [{typeLabel}] {c.tutorName} ({c.currentMonthCount} sesi) - {statusTag}
@@ -271,6 +342,32 @@ export function SessionModal({
               )
             })}
           </select>
+
+          {candidateError ? (
+            <p className="mt-2 rounded-input border border-danger-rule bg-danger-soft px-3 py-2 text-xs text-danger-ink">
+              {candidateError}
+            </p>
+          ) : candidateLoading ? (
+            <p className="mt-1.5 text-xs text-muted">Memeriksa ketersediaan tentor dan buffer Kebumen…</p>
+          ) : selectedCandidate ? (
+            <div
+              className={`mt-2 rounded-input border px-3 py-2 text-xs ${
+                !selectedCandidate.available
+                  ? 'border-danger-rule bg-danger-soft text-danger-ink'
+                  : selectedCandidate.onLeave || selectedCandidate.kebumenLevel === 'BUFFER_WARNING'
+                    ? 'border-warn-rule bg-warn-soft text-warn-ink'
+                    : 'border-ok-rule bg-ok-soft text-ok-ink'
+              }`}
+            >
+              {!selectedCandidate.available
+                ? `Tentor bentrok: ${selectedCandidate.localConflict || selectedCandidate.kebumenDetail || 'Jadwal tidak tersedia.'}`
+                : selectedCandidate.onLeave
+                  ? `Peringatan Tentor Izin: ${selectedCandidate.leaveReason || 'Terdaftar izin pada tanggal ini.'} Pertimbangkan memilih tentor lain.`
+                  : selectedCandidate.kebumenLevel === 'BUFFER_WARNING'
+                    ? `Perhatian transisi cabang: ${selectedCandidate.kebumenDetail}`
+                    : `Status slot tentor aman (${selectedCandidate.kebumenDetail || 'bebas bentrok Kebumen dan ruang lokal'}).`}
+            </div>
+          ) : null}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -281,7 +378,10 @@ export function SessionModal({
             <select
               id={`${baseId}-room`}
               value={roomId}
-              onChange={(e) => setRoomId(Number(e.target.value))}
+              onChange={(e) => {
+                setRoomId(Number(e.target.value))
+                resetValidationFeedback()
+              }}
               className="field"
             >
               <option value={0}>Pilih ruangan…</option>
@@ -329,16 +429,22 @@ export function SessionModal({
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-rule pt-4">
-          <button type="button" onClick={onClose} className="btn-secondary">
+          <button type="button" disabled={saving} onClick={onClose} className="btn-secondary">
             Batal
           </button>
           <button
             type="button"
             disabled={saving}
-            onClick={() => void submit(false)}
-            className="btn-primary"
+            onClick={() => void submit(awaitingWarningConfirm)}
+            className="btn-primary whitespace-nowrap"
           >
-            {saving ? 'Memeriksa…' : 'Simpan Sesi'}
+            {saving
+              ? awaitingWarningConfirm
+                ? 'Menyimpan…'
+                : 'Memeriksa…'
+              : awaitingWarningConfirm
+                ? 'Tetap Simpan dengan Peringatan'
+                : 'Simpan Sesi'}
           </button>
         </div>
       </div>

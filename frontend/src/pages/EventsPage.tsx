@@ -5,25 +5,35 @@ import { StatusBadge } from '../components/StatusBadge'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SplitPanelSkeleton } from '../components/Skeleton'
 
-export function EventsPage() {
+interface EventsPageProps {
+  defaultDate?: string
+}
+
+export function EventsPage({ defaultDate = '2026-12-27' }: EventsPageProps) {
   const baseId = useId()
   const [events, setEvents] = useState<CentralEvent[]>([])
   const [loading, setLoading] = useState(true)
+  const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   const [title, setTitle] = useState('')
   const [eventType, setEventType] = useState<'TRY_OUT' | 'SEMESTER_2' | 'OTHER'>('TRY_OUT')
-  const [startDate, setStartDate] = useState('2026-12-27')
-  const [endDate, setEndDate] = useState('2026-12-27')
+  const [startDate, setStartDate] = useState(defaultDate)
+  const [endDate, setEndDate] = useState(defaultDate)
   const [blocksRegular, setBlocksRegular] = useState(true)
   const [notes, setNotes] = useState('')
 
   const [pendingDelete, setPendingDelete] = useState<CentralEvent | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  const load = async () => {
-    setLoading(true)
+  useEffect(() => {
+    setStartDate(defaultDate)
+    setEndDate(defaultDate)
+  }, [defaultDate])
+
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     setError('')
     try {
       const list = await getAppAPI().GetEvents()
@@ -31,7 +41,7 @@ export function EventsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat daftar event pusat.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
@@ -43,37 +53,79 @@ export function EventsPage() {
     e.preventDefault()
     setError('')
     setNotice('')
+
+    if (!title.trim()) {
+      setError('Nama event pusat wajib diisi.')
+      return
+    }
+    if (!startDate || !endDate) {
+      setError('Tanggal mulai dan tanggal selesai wajib diisi.')
+      return
+    }
+    if (endDate < startDate) {
+      setError('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.')
+      return
+    }
+
+    setCreating(true)
     try {
       await getAppAPI().CreateEventWithTemplate({
-        title,
+        title: title.trim(),
         eventType,
         startDate,
         endDate,
         blocksRegular,
-        notes
+        notes: notes.trim()
       })
       setTitle('')
       setNotes('')
       setNotice('Event pusat dibuat beserta template checklist persiapan otomatis.')
-      await load()
+      await load(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat event pusat.')
+    } finally {
+      setCreating(false)
     }
   }
 
-  const handleToggleChecklist = async (itemId: number, currentStatus: string) => {
+  const handleToggleChecklist = async (eventId: number, itemId: number, currentStatus: string) => {
     const next = currentStatus === 'DONE' ? 'TODO' : 'DONE'
-    await getAppAPI().ToggleChecklistItem(itemId, next)
-    await load()
+    const previous = events
+    setError('')
+
+    // Optimistic update so clicking checklist items never flashes a full skeleton
+    setEvents((prev) =>
+      prev.map((ev) =>
+        ev.id !== eventId
+          ? ev
+          : {
+              ...ev,
+              checklist: (ev.checklist || []).map((item) =>
+                item.id === itemId ? { ...item, status: next } : item
+              )
+            }
+      )
+    )
+
+    try {
+      await getAppAPI().ToggleChecklistItem(itemId, next)
+      await load(true)
+    } catch (err) {
+      setEvents(previous)
+      setError(err instanceof Error ? err.message : 'Gagal memperbarui status checklist event.')
+    }
   }
 
   const confirmDelete = async () => {
     if (!pendingDelete) return
     setDeleting(true)
+    setError('')
+    setNotice('')
     try {
       await getAppAPI().DeleteEvent(pendingDelete.id)
       setPendingDelete(null)
-      await load()
+      setNotice('Event pusat berhasil dihapus.')
+      await load(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menghapus event pusat.')
     } finally {
@@ -184,8 +236,8 @@ export function EventsPage() {
                 className="field-textarea"
               />
             </div>
-            <button type="submit" className="btn-primary w-full whitespace-nowrap">
-              Buat Event &amp; Checklist
+            <button type="submit" disabled={creating} className="btn-primary w-full whitespace-nowrap">
+              {creating ? 'Membuat Event…' : 'Buat Event & Checklist'}
             </button>
           </form>
 
@@ -268,7 +320,7 @@ export function EventsPage() {
                             <input
                               type="checkbox"
                               checked={item.status === 'DONE'}
-                              onChange={() => void handleToggleChecklist(item.id, item.status)}
+                              onChange={() => void handleToggleChecklist(ev.id, item.id, item.status)}
                               className="h-4 w-4 rounded border-muted accent-accent"
                             />
                             <span

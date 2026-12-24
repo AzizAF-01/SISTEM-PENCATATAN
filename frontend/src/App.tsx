@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { getAppAPI } from './api/client'
+import type { AppUpdateInfo } from './types'
 import { DashboardPage } from './pages/DashboardPage'
 import { MonthlySchedulePage } from './pages/MonthlySchedulePage'
 import { DailySchedulePage } from './pages/DailySchedulePage'
@@ -36,10 +38,46 @@ function readHashTab(): TabId {
   return VALID_TABS.has(raw) ? raw : 'dashboard'
 }
 
+function getLocalTodayDate(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+const DEMO_DATE = '2026-12-17'
+
 export function App() {
   const [activeTab, setActiveTab] = useState<TabId>(() => readHashTab())
-  const [todayDate] = useState('2026-12-17')
+  const [todayDate, setTodayDate] = useState<string>(() => getLocalTodayDate())
   const [navOpen, setNavOpen] = useState(false)
+  const [appVersion, setAppVersion] = useState('')
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null)
+  const localToday = getLocalTodayDate()
+  const activeMonth = todayDate.slice(0, 7)
+
+  useEffect(() => {
+    let active = true
+    const api = getAppAPI()
+    void api
+      .GetAppVersion()
+      .then((ver) => {
+        if (active && ver) setAppVersion(ver)
+      })
+      .catch(() => {})
+    void api
+      .CheckForUpdates()
+      .then((info) => {
+        if (active) setUpdateInfo(info)
+      })
+      .catch(() => {
+        // Offline-first: silently ignore background update check failures.
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     const onHashChange = () => {
@@ -110,13 +148,18 @@ export function App() {
                       type="button"
                       onClick={() => setActiveTab(item.id)}
                       aria-current={active ? 'page' : undefined}
-                      className={`flex min-h-[36px] w-full items-center whitespace-nowrap rounded-input px-3 py-2 text-left text-sm font-medium transition-colors duration-[var(--dur-micro)] ease-[var(--ease-out)] active:translate-y-[1px] ${
+                      className={`flex min-h-[36px] w-full items-center justify-between gap-2 whitespace-nowrap rounded-input px-3 py-2 text-left text-sm font-medium transition-colors duration-[var(--dur-micro)] ease-[var(--ease-out)] active:translate-y-[1px] ${
                         active
                           ? 'bg-accent-soft text-ok-ink'
                           : 'text-ink-2 hover:bg-paper-2 hover:text-ink'
                       }`}
                     >
-                      {item.label}
+                      <span className="truncate">{item.label}</span>
+                      {item.id === 'settings' && updateInfo?.updateAvailable && (
+                        <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-ink">
+                          Update
+                        </span>
+                      )}
                     </button>
                   )
                 })}
@@ -126,10 +169,49 @@ export function App() {
         </nav>
 
         <div className="border-t border-rule px-4 py-3 text-xs text-muted">
-          <p className="font-medium text-ink">Mode Offline-First (SQLite)</p>
-          <p className="mt-0.5">
-            Tanggal aktif: <span className="mono-figure text-ink-2">{todayDate}</span>
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-medium text-ink">Mode Offline-First (SQLite)</p>
+            {appVersion && <span className="mono-figure text-[11px] text-muted">{appVersion}</span>}
+          </div>
+          {updateInfo?.updateAvailable && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className="mt-2 w-full rounded-input border border-ok-rule bg-ok-soft px-2.5 py-1.5 text-left text-[11px] font-medium text-ok-ink transition-colors hover:bg-accent-soft"
+            >
+              Versi {updateInfo.latestVersion} tersedia — Buka Update
+            </button>
+          )}
+          <label htmlFor="active-date-input" className="mt-2 block text-xs text-muted">
+            Tanggal aktif
+          </label>
+          <input
+            id="active-date-input"
+            type="date"
+            value={todayDate}
+            onChange={(e) => {
+              if (e.target.value) setTodayDate(e.target.value)
+            }}
+            className="field mono-figure mt-1 text-xs"
+          />
+          <div className="mt-2 flex gap-1.5">
+            <button
+              type="button"
+              disabled={todayDate === localToday}
+              onClick={() => setTodayDate(localToday)}
+              className="btn-secondary btn-sm flex-1 whitespace-nowrap"
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              disabled={todayDate === DEMO_DATE}
+              onClick={() => setTodayDate(DEMO_DATE)}
+              className="btn-secondary btn-sm flex-1 whitespace-nowrap"
+            >
+              Demo (17/12)
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -138,13 +220,17 @@ export function App() {
           {activeTab === 'dashboard' && (
             <DashboardPage todayDate={todayDate} onNavigate={(t) => setActiveTab(t as TabId)} />
           )}
-          {activeTab === 'monthly' && <MonthlySchedulePage />}
+          {activeTab === 'monthly' && <MonthlySchedulePage defaultMonth={activeMonth} />}
           {activeTab === 'daily' && <DailySchedulePage defaultDate={todayDate} />}
-          {activeTab === 'kebumen' && <KebumenSyncPage />}
-          {activeTab === 'requests' && <RequestsPage />}
-          {activeTab === 'events' && <EventsPage />}
-          {activeTab === 'master' && <MasterDataPage />}
-          {activeTab === 'settings' && <SettingsPage />}
+          {activeTab === 'kebumen' && (
+            <KebumenSyncPage defaultMonth={activeMonth} defaultDate={todayDate} />
+          )}
+          {activeTab === 'requests' && <RequestsPage defaultDate={todayDate} />}
+          {activeTab === 'events' && <EventsPage defaultDate={todayDate} />}
+          {activeTab === 'master' && <MasterDataPage defaultMonth={activeMonth} />}
+          {activeTab === 'settings' && (
+            <SettingsPage updateInfo={updateInfo} onUpdateInfoChange={setUpdateInfo} />
+          )}
         </div>
       </main>
     </div>

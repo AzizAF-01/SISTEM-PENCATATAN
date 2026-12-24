@@ -7,19 +7,28 @@ interface ModalProps {
   onClose: () => void
   children: React.ReactNode
   maxWidth?: string
+  preventClose?: boolean
 }
 
-export function Modal({ open, title, subtitle, onClose, children, maxWidth = 'max-w-xl' }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  subtitle,
+  onClose,
+  children,
+  maxWidth = 'max-w-xl',
+  preventClose = false
+}: ModalProps) {
   const titleId = useId()
 
   useEffect(() => {
     if (!open) return
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !preventClose) onClose()
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [open, onClose])
+  }, [open, onClose, preventClose])
 
   if (!open) return null
 
@@ -30,7 +39,7 @@ export function Modal({ open, title, subtitle, onClose, children, maxWidth = 'ma
       aria-modal="true"
       aria-labelledby={titleId}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget && !preventClose) onClose()
       }}
     >
       <div className={`surface-modal w-full ${maxWidth} max-h-[90dvh] overflow-y-auto`}>
@@ -41,7 +50,12 @@ export function Modal({ open, title, subtitle, onClose, children, maxWidth = 'ma
             </h2>
             {subtitle && <p className="mt-1 text-xs text-muted">{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} className="btn-secondary btn-sm shrink-0">
+          <button
+            type="button"
+            disabled={preventClose}
+            onClick={onClose}
+            className="btn-secondary btn-sm shrink-0"
+          >
             Tutup (Esc)
           </button>
         </div>

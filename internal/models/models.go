@@ -71,6 +71,21 @@ type KebumenSchedule struct {
 	Notes     string `json:"notes"`
 }
 
+// TutorLeave records a planned or actual leave for a tutor on a specific date/session.
+type TutorLeave struct {
+	ID            int64  `json:"id"`
+	TutorID       int64  `json:"tutorId"`
+	TutorName     string `json:"tutorName"`
+	Date          string `json:"date"`      // YYYY-MM-DD
+	SessionID     int64  `json:"sessionId"` // 0 when full-day or future time-range leave
+	SessionLabel  string `json:"sessionLabel"`
+	StartTime     string `json:"startTime"` // optional HH:MM
+	EndTime       string `json:"endTime"`   // optional HH:MM
+	Reason        string `json:"reason"`
+	CreatedAt     string `json:"createdAt"`
+	ConflictCount int    `json:"conflictCount"`
+}
+
 // ScheduleSession represents a single scheduled learning session in monthly/daily planning.
 type ScheduleSession struct {
 	ID                    int64  `json:"id"`
@@ -92,6 +107,10 @@ type ScheduleSession struct {
 	Notes                 string `json:"notes"`
 	KebumenConflictLevel  string `json:"kebumenConflictLevel"`  // NONE | BUFFER_WARNING | HARD_BLOCK
 	KebumenConflictDetail string `json:"kebumenConflictDetail"`
+	TutorOnLeave          bool   `json:"tutorOnLeave"`
+	TutorLeaveID          int64  `json:"tutorLeaveId"`
+	TutorLeaveSession     string `json:"tutorLeaveSession"`
+	TutorLeaveReason      string `json:"tutorLeaveReason"`
 }
 
 // WeekExemption marks a week in a month as exempted from the 3x/week requirement (e.g., Holiday/Try Out).
@@ -234,6 +253,7 @@ type MonthlySummary struct {
 	FreelanceAvgSessions  float64                `json:"freelanceAvgSessions"`
 	ContractPriorityAlert string                 `json:"contractPriorityAlert"`
 	TotalConflicts        int                    `json:"totalConflicts"`
+	TotalTutorLeaves      int                    `json:"totalTutorLeaves"`
 }
 
 // DailyShareItem represents a personalized WhatsApp message ready for a tutor or class.
@@ -261,6 +281,8 @@ type TutorCandidate struct {
 	KebumenDetail       string `json:"kebumenDetail"`
 	RecommendedPriority int    `json:"recommendedPriority"`
 	Available           bool   `json:"available"`
+	OnLeave             bool   `json:"onLeave"`
+	LeaveReason         string `json:"leaveReason"`
 }
 
 // RequestImpactPreview previews rule impacts before approving a student request.
@@ -328,4 +350,37 @@ type BranchComparisonSummary struct {
 	LongGapCount         int                   `json:"longGapCount"`
 	SafeTransitionCount  int                   `json:"safeTransitionCount"`
 	Rows                 []BranchComparisonRow `json:"rows"`
+}
+
+// AppUpdateInfo describes the latest public release available for in-app update.
+type AppUpdateInfo struct {
+	CurrentVersion  string `json:"currentVersion"`
+	LatestVersion   string `json:"latestVersion"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	ReleaseName     string `json:"releaseName"`
+	ReleaseNotes    string `json:"releaseNotes"`
+	PublishedAt     string `json:"publishedAt"`
+	ReleaseURL      string `json:"releaseUrl"`
+	InstallMode     string `json:"installMode"` // portable | installer
+	AssetName       string `json:"assetName"`
+	AssetSize       int64  `json:"assetSize"`
+	DownloadURL     string `json:"downloadUrl"`
+	ChecksumURL     string `json:"checksumUrl"`
+}
+
+// AppUpdateProgress reports live update stage progress to the frontend.
+type AppUpdateProgress struct {
+	Stage   string `json:"stage"` // backup | download | verify | extract | apply
+	Message string `json:"message"`
+	Percent int    `json:"percent"`
+}
+
+// AppUpdateResult summarizes the outcome of triggering an in-app update.
+type AppUpdateResult struct {
+	Success       bool     `json:"success"`
+	TargetVersion string   `json:"targetVersion"`
+	InstallMode   string   `json:"installMode"`
+	BackupPaths   []string `json:"backupPaths"`
+	Message       string   `json:"message"`
+	WillRestart   bool     `json:"willRestart"`
 }

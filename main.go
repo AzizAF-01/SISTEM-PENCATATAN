@@ -11,6 +11,9 @@ import (
 	"sistem-pencatatan/internal/db"
 )
 
+// AppVersion is injected at build time via -ldflags "-X main.AppVersion=vX.Y.Z".
+var AppVersion = "v0.3.0"
+
 //go:embed all:frontend/dist
 var assets embed.FS
 

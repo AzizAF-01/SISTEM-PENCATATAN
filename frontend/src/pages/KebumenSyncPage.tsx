@@ -9,33 +9,55 @@ import { StatStripSkeleton, TableSkeleton } from '../components/Skeleton'
 type ViewTab = 'compare' | 'manage'
 type CompareFilter = 'ALL' | 'CROSS' | 'CONFLICT' | 'LONGGAP'
 
-export function KebumenSyncPage() {
+interface KebumenSyncPageProps {
+  defaultMonth?: string
+  defaultDate?: string
+}
+
+const SAMPLE_PASTE_TEXT =
+  '2026-12-19 | Pak Budi Santoso | 09:00-10:30 | Kelas Kebumen Pagi\n2026-12-20 | Bu Sari Dewi | 13:00-14:30 | Kelas Kebumen Siang'
+
+export function KebumenSyncPage({
+  defaultMonth = '2026-12',
+  defaultDate = '2026-12-17'
+}: KebumenSyncPageProps) {
   const baseId = useId()
   const [viewTab, setViewTab] = useState<ViewTab>('compare')
   const [compareFilter, setCompareFilter] = useState<CompareFilter>('ALL')
   const [comparison, setComparison] = useState<BranchComparisonSummary | null>(null)
   const [schedules, setSchedules] = useState<KebumenSchedule[]>([])
   const [tutors, setTutors] = useState<Tutor[]>([])
-  const [monthFilter, setMonthFilter] = useState('2026-12')
+  const [monthFilter, setMonthFilter] = useState(defaultMonth)
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
+  const [warnNotice, setWarnNotice] = useState('')
   const [error, setError] = useState('')
+  const [uploading, setUploading] = useState(false)
 
   // Quick manual form
   const [tutorId, setTutorId] = useState(0)
-  const [date, setDate] = useState('2026-12-17')
+  const [date, setDate] = useState(defaultDate)
   const [startTime, setStartTime] = useState('09:00')
   const [endTime, setEndTime] = useState('10:30')
   const [notes, setNotes] = useState('')
+  const [savingManual, setSavingManual] = useState(false)
 
   // Quick paste modal
   const [pasteOpen, setPasteOpen] = useState(false)
-  const [pasteText, setPasteText] = useState(
-    '2026-12-19 | Pak Budi Santoso | 09:00-10:30 | Kelas Kebumen Pagi\n2026-12-20 | Bu Sari Dewi | 13:00-14:30 | Kelas Kebumen Siang'
-  )
+  const [pasteText, setPasteText] = useState('')
+  const [pasteError, setPasteError] = useState('')
+  const [pasting, setPasting] = useState(false)
 
   const [pendingDelete, setPendingDelete] = useState<KebumenSchedule | null>(null)
   const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    setMonthFilter(defaultMonth)
+  }, [defaultMonth])
+
+  useEffect(() => {
+    setDate(defaultDate)
+  }, [defaultDate])
 
   const load = async () => {
     setLoading(true)
@@ -68,6 +90,22 @@ export function KebumenSyncPage() {
     e.preventDefault()
     setError('')
     setNotice('')
+    setWarnNotice('')
+
+    if (tutorId <= 0) {
+      setError('Pilih tentor terlebih dahulu sebelum menyimpan jadwal Kebumen.')
+      return
+    }
+    if (!date) {
+      setError('Tanggal jadwal Kebumen wajib diisi.')
+      return
+    }
+    if (!startTime || !endTime || startTime >= endTime) {
+      setError('Jam selesai jadwal Kebumen harus lebih besar dari jam mulai.')
+      return
+    }
+
+    setSavingManual(true)
     try {
       await getAppAPI().SaveKebumenSchedule({
         tutorId,
@@ -75,18 +113,21 @@ export function KebumenSyncPage() {
         startTime,
         endTime,
         source: 'MANUAL',
-        notes
+        notes: notes.trim()
       })
       setNotes('')
       setNotice('Jadwal Cabang Kebumen berhasil ditambahkan ke pemeriksa bentrok lokal.')
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menambah jadwal Kebumen.')
+    } finally {
+      setSavingManual(false)
     }
   }
 
   const handleDownloadTemplate = async () => {
     setError('')
+    setWarnNotice('')
     try {
       const path = await getAppAPI().DownloadStandardScheduleTemplateDialog()
       if (path) setNotice(`Template spreadsheet baku tersimpan di: ${path}`)
@@ -98,23 +139,31 @@ export function KebumenSyncPage() {
   const handleImportStandardMonthly = async () => {
     setError('')
     setNotice('')
+    setWarnNotice('')
+    setUploading(true)
     try {
       const res = await getAppAPI().ImportStandardScheduleDialog('MONTHLY', monthFilter)
-      if (res.importedCount > 0 || res.skippedCount > 0) {
+      const noteSuffix = res.warnings?.length ? ` Catatan: ${res.warnings.join('; ')}` : ''
+      if (res.importedCount > 0) {
         setNotice(
-          `Upload bulanan ${monthFilter} selesai: ${res.importedCount} baris masuk, ${res.skippedCount} dilewati.${
-            res.warnings?.length ? ' Catatan: ' + res.warnings.join('; ') : ''
-          }`
+          `Upload bulanan ${monthFilter} selesai: ${res.importedCount} baris masuk, ${res.skippedCount} dilewati.${noteSuffix}`
         )
         await load()
+      } else if (res.skippedCount > 0 || (res.warnings && res.warnings.length > 0)) {
+        setWarnNotice(
+          `Upload bulanan ${monthFilter}: tidak ada baris baru yang masuk (${res.skippedCount} dilewati).${noteSuffix}`
+        )
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengupload jadwal bulanan.')
+    } finally {
+      setUploading(false)
     }
   }
 
   const handleExportComparison = async () => {
     setError('')
+    setWarnNotice('')
     try {
       const path = await getAppAPI().ExportBranchComparisonDialog(monthFilter)
       if (path) setNotice(`Laporan perbandingan Gombong vs Kebumen tersimpan di: ${path}`)
@@ -123,29 +172,61 @@ export function KebumenSyncPage() {
     }
   }
 
+  const openPasteModal = () => {
+    setPasteError('')
+    setPasteOpen(true)
+  }
+
+  const closePasteModal = () => {
+    if (pasting) return
+    setPasteOpen(false)
+    setPasteError('')
+  }
+
   const handleQuickPaste = async () => {
+    setPasteError('')
     setError('')
     setNotice('')
+    setWarnNotice('')
+
+    if (!pasteText.trim()) {
+      setPasteError('Tempel minimal satu baris jadwal Kebumen terlebih dahulu.')
+      return
+    }
+
+    setPasting(true)
     try {
       const res = await getAppAPI().QuickPasteKebumen(pasteText)
+      const noteSuffix = res.warnings?.length ? ` Catatan: ${res.warnings.join('; ')}` : ''
       setPasteOpen(false)
-      setNotice(
-        `Tempel cepat selesai: ${res.importedCount} jadwal Kebumen ditambahkan, ${res.skippedCount} dilewati.${
-          res.warnings?.length ? ' Catatan: ' + res.warnings.join('; ') : ''
-        }`
-      )
-      await load()
+      setPasteText('')
+      if (res.importedCount > 0) {
+        setNotice(
+          `Tempel cepat selesai: ${res.importedCount} jadwal Kebumen ditambahkan, ${res.skippedCount} dilewati.${noteSuffix}`
+        )
+        await load()
+      } else {
+        setWarnNotice(
+          `Tempel cepat selesai tanpa baris baru: 0 masuk, ${res.skippedCount} dilewati.${noteSuffix}`
+        )
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memproses teks jadwal.')
+      setPasteError(err instanceof Error ? err.message : 'Gagal memproses teks jadwal Kebumen.')
+    } finally {
+      setPasting(false)
     }
   }
 
   const confirmDelete = async () => {
     if (!pendingDelete) return
     setDeleting(true)
+    setError('')
+    setNotice('')
+    setWarnNotice('')
     try {
       await getAppAPI().DeleteKebumenSchedule(pendingDelete.id)
       setPendingDelete(null)
+      setNotice('Jadwal Cabang Kebumen berhasil dihapus.')
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menghapus jadwal Kebumen.')
@@ -195,10 +276,15 @@ export function KebumenSyncPage() {
           <button type="button" onClick={() => void handleDownloadTemplate()} className="btn-secondary whitespace-nowrap">
             Unduh Template Baku
           </button>
-          <button type="button" onClick={() => void handleImportStandardMonthly()} className="btn-primary whitespace-nowrap">
-            Upload Jadwal Bulanan
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => void handleImportStandardMonthly()}
+            className="btn-primary whitespace-nowrap"
+          >
+            {uploading ? 'Mengupload…' : 'Upload Jadwal Bulanan'}
           </button>
-          <button type="button" onClick={() => setPasteOpen(true)} className="btn-secondary whitespace-nowrap">
+          <button type="button" onClick={openPasteModal} className="btn-secondary whitespace-nowrap">
             Tempel Cepat dari WA
           </button>
         </div>
@@ -237,6 +323,11 @@ export function KebumenSyncPage() {
       {error && (
         <div className="rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink">
           {error}
+        </div>
+      )}
+      {warnNotice && (
+        <div className="rounded-input border border-warn-rule bg-warn-soft px-4 py-2.5 text-sm text-warn-ink">
+          {warnNotice}
         </div>
       )}
       {notice && (
@@ -474,8 +565,8 @@ export function KebumenSyncPage() {
                 className="field"
               />
             </div>
-            <button type="submit" className="btn-soft w-full">
-              Simpan Jadwal Kebumen
+            <button type="submit" disabled={savingManual || tutors.length === 0} className="btn-soft w-full">
+              {savingManual ? 'Menyimpan Jadwal…' : 'Simpan Jadwal Kebumen'}
             </button>
           </form>
 
@@ -568,11 +659,17 @@ export function KebumenSyncPage() {
 
       <Modal
         open={pasteOpen}
-        onClose={() => setPasteOpen(false)}
+        onClose={closePasteModal}
+        preventClose={pasting}
         title="Tempel Cepat Jadwal Kebumen dari WhatsApp"
         subtitle="Format setiap baris: YYYY-MM-DD | Nama Tentor | HH:MM-HH:MM | Keterangan"
       >
         <div className="space-y-4">
+          {pasteError && (
+            <div className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
+              {pasteError}
+            </div>
+          )}
           <label htmlFor={`${baseId}-paste`} className="visually-hidden">
             Teks jadwal WhatsApp Kebumen
           </label>
@@ -580,16 +677,38 @@ export function KebumenSyncPage() {
             id={`${baseId}-paste`}
             rows={6}
             value={pasteText}
-            onChange={(e) => setPasteText(e.target.value)}
+            onChange={(e) => {
+              setPasteText(e.target.value)
+              if (pasteError) setPasteError('')
+            }}
+            placeholder={SAMPLE_PASTE_TEXT}
             className="field-textarea mono-figure text-xs"
           />
-          <div className="flex justify-end gap-2 border-t border-rule pt-4">
-            <button type="button" onClick={() => setPasteOpen(false)} className="btn-secondary">
-              Batal
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-4">
+            <button
+              type="button"
+              disabled={pasting}
+              onClick={() => {
+                setPasteText(SAMPLE_PASTE_TEXT)
+                setPasteError('')
+              }}
+              className="btn-ghost btn-sm whitespace-nowrap"
+            >
+              Isi Contoh Format
             </button>
-            <button type="button" onClick={() => void handleQuickPaste()} className="btn-primary">
-              Proses &amp; Impor
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={pasting} onClick={closePasteModal} className="btn-secondary">
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={pasting}
+                onClick={() => void handleQuickPaste()}
+                className="btn-primary whitespace-nowrap"
+              >
+                {pasting ? 'Memproses…' : 'Proses & Impor'}
+              </button>
+            </div>
           </div>
         </div>
       </Modal>

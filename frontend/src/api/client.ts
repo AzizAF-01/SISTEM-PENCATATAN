@@ -2,6 +2,8 @@
 
 import type {
   AppSettings,
+  AppUpdateInfo,
+  AppUpdateResult,
   AuditLog,
   BranchComparisonSummary,
   CentralEvent,
@@ -19,7 +21,8 @@ import type {
   StudentRequest,
   Subject,
   Tutor,
-  TutorCandidate
+  TutorCandidate,
+  TutorLeave
 } from '../types'
 
 interface WailsAppAPI {
@@ -32,6 +35,10 @@ interface WailsAppAPI {
   BackupDatabaseDialog(): Promise<string>
   RestoreDatabaseDialog(): Promise<string>
   GetDBPath(): Promise<string>
+  GetAppVersion(): Promise<string>
+  CheckForUpdates(): Promise<AppUpdateInfo>
+  ApplyAppUpdate(): Promise<AppUpdateResult>
+  OpenExternalURL(url: string): Promise<void>
 
   GetSubjects(): Promise<Subject[]>
   SaveSubject(sub: Partial<Subject>): Promise<number>
@@ -68,6 +75,17 @@ interface WailsAppAPI {
     endTime: string,
     excludeSessionId: number
   ): Promise<TutorCandidate[]>
+
+  GetTutorLeaves(monthOrDate: string): Promise<TutorLeave[]>
+  SaveTutorLeave(leave: Partial<TutorLeave>): Promise<number>
+  DeleteTutorLeave(id: number): Promise<void>
+  PreviewTutorLeaveConflicts(
+    tutorId: number,
+    date: string,
+    sessionId: number,
+    startTime: string,
+    endTime: string
+  ): Promise<ScheduleSession[]>
 
   GetDailyShareItems(date: string, isUpdate: boolean): Promise<DailyShareItem[]>
   MarkShareStatus(item: DailyShareItem, date: string, status: string): Promise<void>
@@ -115,6 +133,9 @@ declare global {
       main?: {
         App?: WailsAppAPI
       }
+    }
+    runtime?: {
+      EventsOn?: (eventName: string, cb: (data: unknown) => void) => () => void
     }
   }
 }

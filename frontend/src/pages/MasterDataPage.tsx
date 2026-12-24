@@ -11,7 +11,11 @@ type DeleteTarget =
   | { kind: 'subject'; item: Subject }
   | { kind: 'room'; item: Room }
 
-export function MasterDataPage() {
+interface MasterDataPageProps {
+  defaultMonth?: string
+}
+
+export function MasterDataPage({ defaultMonth = '2026-12' }: MasterDataPageProps) {
   const baseId = useId()
   const [tab, setTab] = useState<'classes' | 'quotas' | 'tutors' | 'subjects'>('classes')
   const [classes, setClasses] = useState<ClassGroup[]>([])
@@ -19,9 +23,13 @@ export function MasterDataPage() {
   const [tutors, setTutors] = useState<Tutor[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
-  const [monthYear, setMonthYear] = useState('2026-12')
+  const [monthYear, setMonthYear] = useState(defaultMonth)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    setMonthYear(defaultMonth)
+  }, [defaultMonth])
 
   // Class form
   const [clsName, setClsName] = useState('')
@@ -171,6 +179,8 @@ export function MasterDataPage() {
   const confirmDelete = async () => {
     if (!pendingDelete) return
     setDeleting(true)
+    setError('')
+    setNotice('')
     try {
       const api = getAppAPI()
       if (pendingDelete.kind === 'class') await api.DeleteClass(pendingDelete.item.id)
@@ -179,6 +189,7 @@ export function MasterDataPage() {
       else if (pendingDelete.kind === 'subject') await api.DeleteSubject(pendingDelete.item.id)
       else await api.DeleteRoom(pendingDelete.item.id)
       setPendingDelete(null)
+      setNotice('Data master berhasil dihapus.')
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menghapus data master.')

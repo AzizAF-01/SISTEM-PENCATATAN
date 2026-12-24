@@ -62,7 +62,7 @@ jobs:
       - name: Build Portable EXE & Package ZIP
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          wails build -platform windows/amd64
+          wails build -platform windows/amd64 -ldflags "-X main.AppVersion=$tag"
           New-Item -ItemType Directory -Force -Path "dist-release" | Out-Null
           Compress-Archive -Path "build\bin\sistem-pencatatan.exe" -DestinationPath "dist-release\sistem-pencatatan-$tag-windows-amd64-portable.zip" -Force
 
@@ -71,7 +71,7 @@ jobs:
           $tag = "${{ steps.meta.outputs.tag }}"
           $nsis = Get-Command makensis -ErrorAction SilentlyContinue
           if ($null -ne $nsis) {
-            wails build -platform windows/amd64 -nsis
+            wails build -platform windows/amd64 -nsis -ldflags "-X main.AppVersion=$tag"
             $installer = Get-ChildItem -Path "build\bin" -Filter "*-installer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($null -ne $installer) {
               Copy-Item -Path $installer.FullName -Destination "dist-release\sistem-pencatatan-$tag-windows-amd64-installer.exe" -Force
@@ -107,5 +107,8 @@ jobs:
             ### Cara Menggunakan Versi Installer (Jika Tersedia)
             1. Unduh `sistem-pencatatan-${{ steps.meta.outputs.tag }}-windows-amd64-installer.exe` dan jalankan wizard instalasi.
             2. Aplikasi akan tersedia di Start Menu / Desktop.
+
+            ### Update Otomatis dari Aplikasi
+            Pengguna versi sebelumnya dapat memperbarui aplikasi dalam 1 klik melalui menu **Pengaturan & Backup → Pembaruan Aplikasi**. Database SQLite akan dibackup otomatis terlebih dahulu sebelum file aplikasi lama diganti.
 
             > **Catatan Data Lokal:** Database SQLite disimpan otomatis di `%LocalAppData%\SistemPencatatanAkademik\pencatatan.db`. Gunakan fitur **Backup & Restore** di menu Pengaturan untuk memindahkan data antar laptop.
