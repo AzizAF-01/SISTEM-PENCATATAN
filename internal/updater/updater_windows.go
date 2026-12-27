@@ -8,7 +8,10 @@ import (
 	"syscall"
 )
 
-const detachedProcess = 0x00000008
+const (
+	createNewProcessGroup = 0x00000200
+	createNoWindow        = 0x08000000
+)
 
 func launchPortableUpdater(scriptPath string, targetPID int, oldExe, newExe, tempDir string) error {
 	cmd := exec.Command(
@@ -25,7 +28,7 @@ func launchPortableUpdater(scriptPath string, targetPID int, oldExe, newExe, tem
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: detachedProcess,
+		CreationFlags: createNoWindow | createNewProcessGroup,
 	}
 	return cmd.Start()
 }
@@ -44,7 +47,7 @@ func launchInstallerUpdater(scriptPath string, targetPID int, installerExe, temp
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: detachedProcess,
+		CreationFlags: createNoWindow | createNewProcessGroup,
 	}
 	return cmd.Start()
 }

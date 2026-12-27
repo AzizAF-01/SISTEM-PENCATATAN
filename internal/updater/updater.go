@@ -561,6 +561,7 @@ for ($i = 0; $i -lt 60; $i++) {
 
 $backupExe = "$OldExe.old"
 $replaced = $false
+$lastError = ""
 
 for ($attempt = 0; $attempt -lt 20; $attempt++) {
     try {
@@ -571,7 +572,7 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {
             Move-Item -LiteralPath $OldExe -Destination $backupExe -Force
         }
         try {
-            Move-Item -LiteralPath $NewExe -Destination $OldExe -Force
+            Copy-Item -LiteralPath $NewExe -Destination $OldExe -Force
         } catch {
             if (Test-Path -LiteralPath $backupExe) {
                 Move-Item -LiteralPath $backupExe -Destination $OldExe -Force -ErrorAction SilentlyContinue
@@ -584,16 +585,25 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {
         $replaced = $true
         break
     } catch {
+        $lastError = $_.Exception.Message
         Start-Sleep -Milliseconds 500
     }
 }
 
-if ($replaced -and (Test-Path -LiteralPath $OldExe)) {
-    Start-Process -FilePath $OldExe -WorkingDirectory (Split-Path -Parent $OldExe)
-}
-
-if (Test-Path -LiteralPath $TempDir) {
-    Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+if ($replaced) {
+    if (Test-Path -LiteralPath $OldExe) {
+        Start-Process -FilePath $OldExe -WorkingDirectory (Split-Path -Parent $OldExe)
+    }
+    if (Test-Path -LiteralPath $TempDir) {
+        Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+} elseif (Test-Path -LiteralPath $TempDir) {
+    $msg = if ([string]::IsNullOrWhiteSpace($lastError)) {
+        "Gagal mengganti file aplikasi setelah 20 percobaan."
+    } else {
+        $lastError
+    }
+    Set-Content -LiteralPath (Join-Path $TempDir 'update-error.log') -Value $msg -Encoding UTF8 -ErrorAction SilentlyContinue
 }
 `
 }
