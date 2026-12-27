@@ -510,6 +510,12 @@ export function getDevMockAPI() {
       return [...store.subjects]
     },
     async SaveSubject(sub: Partial<Subject>): Promise<number> {
+      if (sub.id && sub.id > 0) {
+        store.subjects = store.subjects.map((s) =>
+          s.id === sub.id ? { ...s, code: sub.code || s.code, name: sub.name || s.name } : s
+        )
+        return sub.id
+      }
       const id = ++store.nextId
       store.subjects.push({ id, code: sub.code || 'MAPEL', name: sub.name || 'Mapel Baru' })
       return id
@@ -522,6 +528,12 @@ export function getDevMockAPI() {
       return [...store.rooms]
     },
     async SaveRoom(r: Partial<Room>): Promise<number> {
+      if (r.id && r.id > 0) {
+        store.rooms = store.rooms.map((rm) =>
+          rm.id === r.id ? { ...rm, name: r.name || rm.name, capacity: r.capacity || rm.capacity } : rm
+        )
+        return r.id
+      }
       const id = ++store.nextId
       store.rooms.push({ id, name: r.name || 'R-Baru', capacity: r.capacity || 15 })
       return id
@@ -534,6 +546,22 @@ export function getDevMockAPI() {
       return [...store.classes]
     },
     async SaveClass(c: Partial<ClassGroup>): Promise<number> {
+      if (c.id && c.id > 0) {
+        store.classes = store.classes.map((cls) =>
+          cls.id === c.id
+            ? {
+                ...cls,
+                name: c.name ?? cls.name,
+                program: c.program ?? cls.program,
+                targetWeeklySessions: c.targetWeeklySessions ?? cls.targetWeeklySessions,
+                classRepName: c.classRepName ?? cls.classRepName,
+                classRepWa: c.classRepWa ?? cls.classRepWa,
+                studentCount: c.studentCount ?? cls.studentCount
+              }
+            : cls
+        )
+        return c.id
+      }
       const id = ++store.nextId
       store.classes.push({
         id,
@@ -555,6 +583,16 @@ export function getDevMockAPI() {
     },
     async SaveMonthlyQuota(q: Partial<MonthlySubjectQuota>): Promise<void> {
       const sub = store.subjects.find((s) => s.id === q.subjectId)
+      const existing = store.quotas.find(
+        (item) =>
+          item.classGroupId === (q.classGroupId || 1) &&
+          item.monthYear === (q.monthYear || '2026-12') &&
+          item.subjectId === (q.subjectId || 1)
+      )
+      if (existing) {
+        existing.targetCount = q.targetCount ?? existing.targetCount
+        return
+      }
       store.quotas.push({
         id: ++store.nextId,
         classGroupId: q.classGroupId || 1,
@@ -573,9 +611,26 @@ export function getDevMockAPI() {
       return [...store.tutors]
     },
     async SaveTutor(t: Partial<Tutor>): Promise<number> {
-      const id = ++store.nextId
       const subjectIds = t.subjectIds || []
       const subjectCodes = store.subjects.filter((s) => subjectIds.includes(s.id)).map((s) => s.code)
+      if (t.id && t.id > 0) {
+        store.tutors = store.tutors.map((tut) =>
+          tut.id === t.id
+            ? {
+                ...tut,
+                name: t.name ?? tut.name,
+                phoneWa: t.phoneWa ?? tut.phoneWa,
+                employmentType: t.employmentType ?? tut.employmentType,
+                isSharedKebumen: t.isSharedKebumen ?? tut.isSharedKebumen,
+                minMonthlySessions: t.minMonthlySessions ?? tut.minMonthlySessions,
+                subjectIds,
+                subjectCodes
+              }
+            : tut
+        )
+        return t.id
+      }
+      const id = ++store.nextId
       store.tutors.push({
         id,
         name: t.name || 'Tentor Baru',

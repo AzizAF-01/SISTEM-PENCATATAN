@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ScheduleSession } from '../types'
 
 interface TutorLeaveBadgeProps {
@@ -8,6 +8,7 @@ interface TutorLeaveBadgeProps {
 }
 
 export function TutorLeaveBadge({ session, onEditSession, onManageLeave }: TutorLeaveBadgeProps) {
+  const popoverId = useId()
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const [hovered, setHovered] = useState(false)
@@ -25,7 +26,7 @@ export function TutorLeaveBadge({ session, onEditSession, onManageLeave }: Tutor
     if (!el) return
     const rect = el.getBoundingClientRect()
     const width = 288
-    const estimatedHeight = 160
+    const estimatedHeight = 170
     const padding = 12
     const spaceBelow = window.innerHeight - rect.bottom
     const placement = spaceBelow < estimatedHeight && rect.top > estimatedHeight ? 'top' : 'bottom'
@@ -44,8 +45,10 @@ export function TutorLeaveBadge({ session, onEditSession, onManageLeave }: Tutor
     const onScrollOrResize = () => updatePosition()
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.stopPropagation()
         setPinned(false)
         setHovered(false)
+        triggerRef.current?.focus()
       }
     }
     const onPointerDown = (e: MouseEvent) => {
@@ -74,27 +77,35 @@ export function TutorLeaveBadge({ session, onEditSession, onManageLeave }: Tutor
 
   const scopeText = session.tutorLeaveSession || 'Semua Sesi (Seharian)'
   const reasonText = session.tutorLeaveReason || 'Tidak ada catatan alasan.'
-  const tooltipSummary = `Tentor Izin (${scopeText}): ${reasonText}`
 
   return (
     <span className="inline-flex items-center">
       <button
         ref={triggerRef}
         type="button"
-        title={tooltipSummary}
         aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
         aria-label={`Detail izin tentor ${session.tutorName}`}
         onMouseEnter={() => {
           updatePosition()
           setHovered(true)
         }}
         onMouseLeave={() => setHovered(false)}
+        onFocus={() => {
+          updatePosition()
+          setHovered(true)
+        }}
+        onBlur={(e) => {
+          if (!popoverRef.current?.contains(e.relatedTarget as Node)) {
+            setHovered(false)
+          }
+        }}
         onClick={(e) => {
           e.stopPropagation()
           updatePosition()
           setPinned((prev) => !prev)
         }}
-        className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-pill border border-warn-rule bg-warn-soft px-2.5 py-0.5 text-xs font-semibold text-warn-ink transition-colors hover:border-danger-rule hover:bg-danger-soft hover:text-danger-ink"
+        className="inline-flex min-h-[24px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-pill border border-warn-rule bg-warn-soft px-2.5 py-0.5 text-xs font-semibold text-warn-ink transition-colors hover:border-danger-rule hover:bg-danger-soft hover:text-danger-ink"
       >
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" aria-hidden="true" />
         Tentor Izin
@@ -103,7 +114,9 @@ export function TutorLeaveBadge({ session, onEditSession, onManageLeave }: Tutor
       {open && (
         <div
           ref={popoverRef}
-          role="tooltip"
+          id={popoverId}
+          role="dialog"
+          aria-label={`Catatan izin tentor ${session.tutorName}`}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           style={{
@@ -126,8 +139,9 @@ export function TutorLeaveBadge({ session, onEditSession, onManageLeave }: Tutor
                   e.stopPropagation()
                   setPinned(false)
                   setHovered(false)
+                  triggerRef.current?.focus()
                 }}
-                className="text-[11px] font-medium text-muted hover:text-ink"
+                className="inline-flex min-h-[24px] items-center rounded-input px-2 text-xs font-medium text-muted hover:bg-paper-2 hover:text-ink"
                 aria-label="Tutup catatan izin"
               >
                 Tutup

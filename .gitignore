@@ -4,6 +4,7 @@ frontend/dist/*
 !frontend/dist/.gitkeep
 build/bin/
 dist-release/
+*.syso
 
 # Local SQLite database & backups
 data/

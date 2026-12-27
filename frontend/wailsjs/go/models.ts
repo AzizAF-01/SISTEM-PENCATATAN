@@ -24,6 +24,62 @@ export namespace models {
 	        this.backupDir = source["backupDir"];
 	    }
 	}
+	export class AppUpdateInfo {
+	    currentVersion: string;
+	    latestVersion: string;
+	    updateAvailable: boolean;
+	    releaseName: string;
+	    releaseNotes: string;
+	    publishedAt: string;
+	    releaseUrl: string;
+	    installMode: string;
+	    assetName: string;
+	    assetSize: number;
+	    downloadUrl: string;
+	    checksumUrl: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppUpdateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currentVersion = source["currentVersion"];
+	        this.latestVersion = source["latestVersion"];
+	        this.updateAvailable = source["updateAvailable"];
+	        this.releaseName = source["releaseName"];
+	        this.releaseNotes = source["releaseNotes"];
+	        this.publishedAt = source["publishedAt"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.installMode = source["installMode"];
+	        this.assetName = source["assetName"];
+	        this.assetSize = source["assetSize"];
+	        this.downloadUrl = source["downloadUrl"];
+	        this.checksumUrl = source["checksumUrl"];
+	    }
+	}
+	export class AppUpdateResult {
+	    success: boolean;
+	    targetVersion: string;
+	    installMode: string;
+	    backupPaths: string[];
+	    message: string;
+	    willRestart: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppUpdateResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.success = source["success"];
+	        this.targetVersion = source["targetVersion"];
+	        this.installMode = source["installMode"];
+	        this.backupPaths = source["backupPaths"];
+	        this.message = source["message"];
+	        this.willRestart = source["willRestart"];
+	    }
+	}
 	export class AuditLog {
 	    id: number;
 	    entityType: string;
@@ -144,6 +200,10 @@ export namespace models {
 	    notes: string;
 	    kebumenConflictLevel: string;
 	    kebumenConflictDetail: string;
+	    tutorOnLeave: boolean;
+	    tutorLeaveId: number;
+	    tutorLeaveSession: string;
+	    tutorLeaveReason: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ScheduleSession(source);
@@ -170,6 +230,10 @@ export namespace models {
 	        this.notes = source["notes"];
 	        this.kebumenConflictLevel = source["kebumenConflictLevel"];
 	        this.kebumenConflictDetail = source["kebumenConflictDetail"];
+	        this.tutorOnLeave = source["tutorOnLeave"];
+	        this.tutorLeaveId = source["tutorLeaveId"];
+	        this.tutorLeaveSession = source["tutorLeaveSession"];
+	        this.tutorLeaveReason = source["tutorLeaveReason"];
 	    }
 	}
 	export class EventChecklistItem {
@@ -581,6 +645,7 @@ export namespace models {
 	    freelanceAvgSessions: number;
 	    contractPriorityAlert: string;
 	    totalConflicts: number;
+	    totalTutorLeaves: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new MonthlySummary(source);
@@ -599,6 +664,7 @@ export namespace models {
 	        this.freelanceAvgSessions = source["freelanceAvgSessions"];
 	        this.contractPriorityAlert = source["contractPriorityAlert"];
 	        this.totalConflicts = source["totalConflicts"];
+	        this.totalTutorLeaves = source["totalTutorLeaves"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -629,6 +695,8 @@ export namespace models {
 	    kebumenDetail: string;
 	    recommendedPriority: number;
 	    available: boolean;
+	    onLeave: boolean;
+	    leaveReason: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new TutorCandidate(source);
@@ -645,6 +713,8 @@ export namespace models {
 	        this.kebumenDetail = source["kebumenDetail"];
 	        this.recommendedPriority = source["recommendedPriority"];
 	        this.available = source["available"];
+	        this.onLeave = source["onLeave"];
+	        this.leaveReason = source["leaveReason"];
 	    }
 	}
 	export class RequestImpactPreview {
@@ -777,6 +847,38 @@ export namespace models {
 	    }
 	}
 	
+	export class TutorLeave {
+	    id: number;
+	    tutorId: number;
+	    tutorName: string;
+	    date: string;
+	    sessionId: number;
+	    sessionLabel: string;
+	    startTime: string;
+	    endTime: string;
+	    reason: string;
+	    createdAt: string;
+	    conflictCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TutorLeave(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.tutorId = source["tutorId"];
+	        this.tutorName = source["tutorName"];
+	        this.date = source["date"];
+	        this.sessionId = source["sessionId"];
+	        this.sessionLabel = source["sessionLabel"];
+	        this.startTime = source["startTime"];
+	        this.endTime = source["endTime"];
+	        this.reason = source["reason"];
+	        this.createdAt = source["createdAt"];
+	        this.conflictCount = source["conflictCount"];
+	    }
+	}
 	
 	
 

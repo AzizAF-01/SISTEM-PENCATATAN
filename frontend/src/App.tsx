@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getAppAPI } from './api/client'
 import type { AppUpdateInfo } from './types'
 import { DashboardPage } from './pages/DashboardPage'
@@ -21,14 +21,14 @@ type TabId =
   | 'settings'
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; group: string }> = [
-  { id: 'dashboard', label: 'Ringkasan Hari Ini', group: 'Operasional' },
-  { id: 'daily', label: 'Jadwal Harian & Share WA', group: 'Operasional' },
-  { id: 'monthly', label: 'Jadwal Bulanan', group: 'Perencanaan' },
+  { id: 'dashboard', label: 'Beranda', group: 'Jadwal' },
+  { id: 'daily', label: 'Jadwal Harian', group: 'Jadwal' },
+  { id: 'monthly', label: 'Jadwal Bulanan', group: 'Jadwal' },
   { id: 'kebumen', label: 'Gombong vs Kebumen', group: 'Koordinasi' },
   { id: 'requests', label: 'Request Siswa', group: 'Koordinasi' },
   { id: 'events', label: 'Event Pusat', group: 'Koordinasi' },
-  { id: 'master', label: 'Master Data & Kuota', group: 'Konfigurasi' },
-  { id: 'settings', label: 'Pengaturan & Backup', group: 'Konfigurasi' }
+  { id: 'master', label: 'Master Data', group: 'Pengaturan' },
+  { id: 'settings', label: 'Pengaturan', group: 'Pengaturan' }
 ]
 
 const VALID_TABS = new Set<TabId>(NAV_ITEMS.map((item) => item.id))
@@ -46,12 +46,12 @@ function getLocalTodayDate(): string {
   return `${y}-${m}-${d}`
 }
 
-const DEMO_DATE = '2026-12-17'
-
 export function App() {
   const [activeTab, setActiveTab] = useState<TabId>(() => readHashTab())
   const [todayDate, setTodayDate] = useState<string>(() => getLocalTodayDate())
   const [navOpen, setNavOpen] = useState(false)
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null)
+  const sidebarRef = useRef<HTMLElement | null>(null)
   const [appVersion, setAppVersion] = useState('')
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null)
   const localToday = getLocalTodayDate()
@@ -95,15 +95,34 @@ export function App() {
     setNavOpen(false)
   }, [activeTab])
 
+  useEffect(() => {
+    if (!navOpen) return
+    const raf = window.requestAnimationFrame(() => {
+      sidebarRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    })
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNavOpen(false)
+        menuBtnRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [navOpen])
+
   return (
     <div className="paper-ground flex min-h-dvh w-full flex-col text-ink lg:flex-row">
       {/* Compact mobile top bar (<60rem) */}
       <header className="no-print flex items-center justify-between gap-3 border-b border-rule bg-surface px-4 py-2.5 lg:hidden">
         <div className="min-w-0">
-          <p className="truncate font-display text-base font-bold text-ink">Sistem Pencatatan Jadwal</p>
-          <p className="text-xs text-muted">Agenda Akademik Cabang</p>
+          <p className="truncate font-display text-base font-bold text-ink">Sistem Pencatatan</p>
+          <p className="text-xs text-muted">Jadwal Akademik Cabang</p>
         </div>
         <button
+          ref={menuBtnRef}
           type="button"
           onClick={() => setNavOpen((prev) => !prev)}
           aria-expanded={navOpen}
@@ -119,24 +138,28 @@ export function App() {
         <button
           type="button"
           aria-label="Tutup navigasi"
-          onClick={() => setNavOpen(false)}
+          onClick={() => {
+            setNavOpen(false)
+            menuBtnRef.current?.focus()
+          }}
           className="no-print fixed inset-0 z-[var(--z-dropdown)] bg-scrim lg:hidden"
         />
       )}
 
       <aside
+        ref={sidebarRef}
         id="app-sidebar"
         className={`no-print ${
           navOpen ? 'fixed inset-y-0 left-0 z-[var(--z-sticky)] flex' : 'hidden lg:flex'
-        } w-64 shrink-0 flex-col border-r border-rule bg-surface lg:sticky lg:top-0 lg:h-dvh`}
+        } w-60 shrink-0 flex-col border-r border-rule bg-surface lg:sticky lg:top-0 lg:h-dvh`}
       >
         <div className="border-b border-rule px-5 py-4">
-          <p className="font-display text-base font-bold text-ink">Sistem Pencatatan Jadwal</p>
-          <p className="mt-0.5 text-xs font-medium text-accent-deep">Agenda Akademik Cabang</p>
+          <p className="font-display text-base font-bold text-ink">Sistem Pencatatan</p>
+          <p className="mt-0.5 text-xs text-muted">Jadwal Akademik Cabang</p>
         </div>
 
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Menu Utama">
-          {['Operasional', 'Perencanaan', 'Koordinasi', 'Konfigurasi'].map((group) => (
+          {['Jadwal', 'Koordinasi', 'Pengaturan'].map((group) => (
             <div key={group}>
               <p className="px-2.5 text-xs font-medium text-muted">{group}</p>
               <div className="mt-1.5 space-y-1">
@@ -169,22 +192,22 @@ export function App() {
         </nav>
 
         <div className="border-t border-rule px-4 py-3 text-xs text-muted">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-medium text-ink">Mode Offline-First (SQLite)</p>
-            {appVersion && <span className="mono-figure text-[11px] text-muted">{appVersion}</span>}
-          </div>
           {updateInfo?.updateAvailable && (
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className="mt-2 w-full rounded-input border border-ok-rule bg-ok-soft px-2.5 py-1.5 text-left text-[11px] font-medium text-ok-ink transition-colors hover:bg-accent-soft"
+              className="mb-2.5 w-full rounded-input border border-ok-rule bg-ok-soft px-2.5 py-1.5 text-left text-[11px] font-medium text-ok-ink transition-colors hover:bg-accent-soft"
             >
               Versi {updateInfo.latestVersion} tersedia — Buka Update
             </button>
           )}
-          <label htmlFor="active-date-input" className="mt-2 block text-xs text-muted">
-            Tanggal aktif
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="active-date-input" className="text-xs font-medium text-muted">
+              Tanggal acuan
+            </label>
+            {appVersion && <span className="mono-figure text-[11px] text-muted">{appVersion}</span>}
+          </div>
+          <p className="mt-0.5 text-xs text-muted">Acuan hari aktif di Beranda &amp; Harian.</p>
           <input
             id="active-date-input"
             type="date"
@@ -192,26 +215,17 @@ export function App() {
             onChange={(e) => {
               if (e.target.value) setTodayDate(e.target.value)
             }}
-            className="field mono-figure mt-1 text-xs"
+            className="field mono-figure mt-1.5 text-xs"
           />
-          <div className="mt-2 flex gap-1.5">
+          {todayDate !== localToday && (
             <button
               type="button"
-              disabled={todayDate === localToday}
               onClick={() => setTodayDate(localToday)}
-              className="btn-secondary btn-sm flex-1 whitespace-nowrap"
+              className="btn-secondary btn-sm mt-2 w-full whitespace-nowrap"
             >
-              Hari Ini
+              Kembali ke Hari Ini
             </button>
-            <button
-              type="button"
-              disabled={todayDate === DEMO_DATE}
-              onClick={() => setTodayDate(DEMO_DATE)}
-              className="btn-secondary btn-sm flex-1 whitespace-nowrap"
-            >
-              Demo (17/12)
-            </button>
-          </div>
+          )}
         </div>
       </aside>
 

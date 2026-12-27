@@ -180,7 +180,7 @@ export function SessionModal({
     >
       <div className="space-y-4">
         {hardErrors.length > 0 && (
-          <div className="rounded-input border border-danger-rule bg-danger-soft p-3.5 text-sm text-danger-ink">
+          <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3.5 text-sm text-danger-ink">
             <p className="font-medium">Diblokir oleh Aturan Sistem:</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">
               {hardErrors.map((e, i) => (
@@ -191,7 +191,7 @@ export function SessionModal({
         )}
 
         {awaitingWarningConfirm && (
-          <div className="rounded-input border border-warn-rule bg-warn-soft p-3.5 text-sm text-warn-ink">
+          <div role="status" aria-live="polite" className="rounded-input border border-warn-rule bg-warn-soft p-3.5 text-sm text-warn-ink">
             <p className="font-medium">Peringatan Kebijakan Jadwal:</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">
               {warnings.map((w, i) => (
@@ -329,28 +329,30 @@ export function SessionModal({
             {candidates.map((c) => {
               const typeLabel = c.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'
               const statusTag = !c.available
-                ? `BENTROK: ${c.localConflict || c.kebumenDetail}`
+                ? 'Bentrok'
                 : c.onLeave
-                  ? `IZIN: ${c.leaveReason || 'Terdaftar izin'}`
+                  ? 'Izin'
                   : c.kebumenLevel === 'BUFFER_WARNING'
-                    ? `BUFFER: ${c.kebumenDetail}`
+                    ? 'Jeda Panjang'
                     : 'Aman'
               return (
                 <option key={c.tutorId} value={c.tutorId}>
-                  [{typeLabel}] {c.tutorName} ({c.currentMonthCount} sesi) - {statusTag}
+                  [{typeLabel}] {c.tutorName} ({c.currentMonthCount} sesi) · {statusTag}
                 </option>
               )
             })}
           </select>
 
           {candidateError ? (
-            <p className="mt-2 rounded-input border border-danger-rule bg-danger-soft px-3 py-2 text-xs text-danger-ink">
+            <p role="alert" className="mt-2 rounded-input border border-danger-rule bg-danger-soft px-3 py-2 text-xs text-danger-ink">
               {candidateError}
             </p>
           ) : candidateLoading ? (
             <p className="mt-1.5 text-xs text-muted">Memeriksa ketersediaan tentor dan buffer Kebumen…</p>
           ) : selectedCandidate ? (
             <div
+              role="status"
+              aria-live="polite"
               className={`mt-2 rounded-input border px-3 py-2 text-xs ${
                 !selectedCandidate.available
                   ? 'border-danger-rule bg-danger-soft text-danger-ink'

@@ -6,12 +6,15 @@ import type {
   Room,
   ScheduleSession,
   Subject,
-  Tutor
+  Tutor,
+  WeeklyComplianceItem
 } from '../types'
 import { StatusBadge } from '../components/StatusBadge'
 import { SessionModal } from '../components/SessionModal'
 import { TutorLeaveBadge } from '../components/TutorLeaveBadge'
 import { TutorLeaveModal } from '../components/TutorLeaveModal'
+import { ActionMenu } from '../components/ActionMenu'
+import { SegmentedTabs } from '../components/SegmentedTabs'
 import { Modal } from '../components/Modal'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SplitPanelSkeleton } from '../components/Skeleton'
@@ -20,10 +23,20 @@ interface MonthlySchedulePageProps {
   defaultMonth?: string
 }
 
+interface WeekGroup {
+  weekIndex: number
+  weekStart: string
+  weekEnd: string
+  isExempt: boolean
+  items: WeeklyComplianceItem[]
+}
+
 export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedulePageProps) {
   const baseId = useId()
   const [monthYear, setMonthYear] = useState(defaultMonth)
   const [classFilter, setClassFilter] = useState<number>(0)
+  const [validatorTab, setValidatorTab] = useState<'weekly' | 'quotas' | 'tutors'>('weekly')
+  const [leaveAlertsExpanded, setLeaveAlertsExpanded] = useState(false)
   const [summary, setSummary] = useState<MonthlySummary | null>(null)
   const [classes, setClasses] = useState<ClassGroup[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -246,10 +259,30 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
   const leaveConflicts = filteredSessions.filter(
     (s) => s.tutorOnLeave && s.executionStatus !== 'CANCELLED' && s.executionStatus !== 'RESCHEDULED'
   )
+  const visibleLeaveConflicts = leaveAlertsExpanded ? leaveConflicts : leaveConflicts.slice(0, 3)
 
   const filteredCompliance = (summary?.weeklyCompliance || []).filter(
     (w) => classFilter === 0 || w.classGroupId === classFilter
   )
+
+  // Group compliance items by calendar week so "Tandai Libur" appears once per week instead of per class-week row
+  const weekGroups: WeekGroup[] = []
+  const weekMap = new Map<string, WeekGroup>()
+  for (const w of filteredCompliance) {
+    let grp = weekMap.get(w.weekStart)
+    if (!grp) {
+      grp = {
+        weekIndex: w.weekIndex,
+        weekStart: w.weekStart,
+        weekEnd: w.weekEnd,
+        isExempt: w.isExempt,
+        items: []
+      }
+      weekMap.set(w.weekStart, grp)
+      weekGroups.push(grp)
+    }
+    grp.items.push(w)
+  }
 
   const filteredQuotas = (summary?.subjectQuotas || []).filter(
     (q) => classFilter === 0 || q.classGroupId === classFilter
@@ -266,28 +299,74 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-ink">Jadwal Bulanan</h1>
-            {summary && (
-              <StatusBadge
-                label={
-                  summary.publishStatus === 'PUBLISHED'
-                    ? 'Published'
-                    : summary.publishStatus === 'MIXED'
-                      ? 'Sebagian Draft'
-                      : 'Draft'
-                }
-                tone={summary.publishStatus === 'PUBLISHED' ? 'success' : 'warning'}
-              />
-            )}
-          </div>
-          <p className="mt-1 max-w-[65ch] text-sm text-muted">
-            Susun jadwal bulanan dengan validator otomatis 3x/minggu, kuota mapel (PK 4x, PM 4x), dan prioritas tentor kontrak.
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-2xl font-bold text-ink">Jadwal Bulanan</h1>
+          {summary && (
+            <StatusBadge
+              label={
+                summary.publishStatus === 'PUBLISHED'
+                  ? 'Published'
+                  : summary.publishStatus === 'MIXED'
+                    ? 'Sebagian Draft'
+                    : 'Draft'
+              }
+              tone={summary.publishStatus === 'PUBLISHED' ? 'success' : 'warning'}
+            />
+          )}
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingSession({ date: `${monthYear}-17`, startTime: '16:00', endTime: '17:30' })
+              setModalOpen(true)
+            }}
+            className="btn-primary whitespace-nowrap"
+          >
+            + Tambah Sesi
+          </button>
+          <button
+            type="button"
+            disabled={publishing || loading || !summary}
+            onClick={() => setPublishOpen(true)}
+            className="btn-soft whitespace-nowrap"
+          >
+            Publikasikan Bulan
+          </button>
+          <ActionMenu
+            label="Lainnya"
+            items={[
+              {
+                label: 'Catat Tentor Izin',
+                onClick: () => setLeaveModalOpen(true)
+              },
+              {
+                label: 'Salin Pola Minggu',
+                onClick: openCopyModal
+              },
+              {
+                label: uploading ? 'Mengupload…' : 'Upload Jadwal Bulanan',
+                disabled: uploading,
+                dividerBefore: true,
+                onClick: () => void handleUploadMonthly()
+              },
+              {
+                label: 'Unduh Template Baku',
+                onClick: () => void handleDownloadTemplate()
+              },
+              {
+                label: 'Ekspor Excel (.xlsx)',
+                onClick: () => void handleExport()
+              }
+            ]}
+          />
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={`${baseId}-month`} className="visually-hidden">
             Pilih bulan jadwal
@@ -315,79 +394,63 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingSession({ date: `${monthYear}-17`, startTime: '16:00', endTime: '17:30' })
-              setModalOpen(true)
-            }}
-            className="btn-primary whitespace-nowrap"
-          >
-            + Tambah Sesi
-          </button>
-          <button
-            type="button"
-            onClick={() => setLeaveModalOpen(true)}
-            className="btn-secondary whitespace-nowrap"
-          >
-            + Catat Tentor Izin
-          </button>
-          <button type="button" onClick={openCopyModal} className="btn-secondary whitespace-nowrap">
-            Salin Minggu
-          </button>
-          <button type="button" onClick={() => void handleDownloadTemplate()} className="btn-secondary whitespace-nowrap">
-            Template Baku
-          </button>
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => void handleUploadMonthly()}
-            className="btn-soft whitespace-nowrap"
-          >
-            {uploading ? 'Mengupload…' : 'Upload Bulanan'}
-          </button>
-          <button
-            type="button"
-            disabled={publishing || loading || !summary}
-            onClick={() => setPublishOpen(true)}
-            className="btn-soft whitespace-nowrap"
-          >
-            Publikasikan Bulan
-          </button>
-          <button type="button" onClick={() => void handleExport()} className="btn-secondary whitespace-nowrap">
-            Ekspor Excel
-          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span className="mono-figure font-medium text-ink">{filteredSessions.length} sesi</span>
+          {leaveConflicts.length > 0 && (
+            <StatusBadge label={`${leaveConflicts.length} Tentor Izin`} tone="warning" />
+          )}
+          {summary && summary.totalConflicts > 0 && (
+            <StatusBadge label={`${summary.totalConflicts} Konflik Kebumen`} tone="danger" />
+          )}
         </div>
       </div>
 
       {error && (
-        <div className="rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink"
+        >
+          <span>{error}</span>
+          <button type="button" onClick={() => void load()} className="btn-danger btn-sm">
+            Muat Ulang
+          </button>
         </div>
       )}
       {warnFeedback && (
-        <div className="rounded-input border border-warn-rule bg-warn-soft px-4 py-2.5 text-sm text-warn-ink">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-input border border-warn-rule bg-warn-soft px-4 py-2.5 text-sm text-warn-ink"
+        >
           {warnFeedback}
         </div>
       )}
       {feedback && (
-        <div className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink"
+        >
           {feedback}
         </div>
       )}
 
       {leaveConflicts.length > 0 && (
         <section
+          role="status"
+          aria-live="polite"
           aria-label="Peringatan jadwal bentrok tentor izin"
           className="rounded-card border border-warn-rule bg-warn-soft p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold text-danger-ink">
+              <h2 className="text-base font-bold text-ink">
                 Peringatan Tentor Izin: {leaveConflicts.length} Sesi Terdampak
               </h2>
               <p className="mt-0.5 text-xs text-warn-ink">
-                Arahkan kursor atau klik badge “Tentor Izin” pada jadwal untuk melihat alasan izin, atau ganti tentor sesi terkait.
+                Klik badge “Tentor Izin” atau ganti tentor sesi yang terdampak.
               </p>
             </div>
             <button
@@ -399,7 +462,7 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
             </button>
           </div>
           <div className="mt-3 divide-y divide-warn-rule">
-            {leaveConflicts.map((s) => (
+            {visibleLeaveConflicts.map((s) => (
               <div
                 key={s.id}
                 className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-warn-ink first:pt-0 last:pb-0"
@@ -424,6 +487,15 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
               </div>
             ))}
           </div>
+          {leaveConflicts.length > 3 && (
+            <button
+              type="button"
+              onClick={() => setLeaveAlertsExpanded((prev) => !prev)}
+              className="mt-2 min-h-[28px] text-xs font-semibold text-warn-ink underline underline-offset-2"
+            >
+              {leaveAlertsExpanded ? 'Ringkas' : `Tampilkan semua (${leaveConflicts.length})`}
+            </button>
+          )}
         </section>
       )}
 
@@ -433,22 +505,24 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
           {/* Left 2/3: Session List */}
           <section className="surface-panel xl:col-span-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-5 py-3.5">
-              <h2 className="text-base font-bold text-ink">
-                Daftar Sesi Terjadwal ({filteredSessions.length} sesi)
-              </h2>
-              <div className="flex flex-wrap items-center gap-2">
-                {leaveConflicts.length > 0 && (
-                  <StatusBadge label={`${leaveConflicts.length} Tentor Izin`} tone="warning" />
-                )}
-                {summary && summary.totalConflicts > 0 && (
-                  <StatusBadge label={`${summary.totalConflicts} Konflik Kebumen`} tone="danger" />
-                )}
-              </div>
+            <div className="border-b border-rule px-5 py-3.5">
+              <h2 className="text-base font-bold text-ink">Daftar Sesi Terjadwal</h2>
             </div>
             {filteredSessions.length === 0 ? (
-              <div className="p-8 text-center text-sm text-muted">
-                Belum ada sesi pada bulan {monthYear}. Klik “+ Tambah Sesi” untuk mulai menjadwalkan.
+              <div className="space-y-3 p-8 text-center">
+                <p className="text-sm text-muted">
+                  Belum ada sesi pada bulan {monthYear}. Klik “+ Tambah Sesi” untuk mulai menjadwalkan.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingSession({ date: `${monthYear}-17`, startTime: '16:00', endTime: '17:30' })
+                    setModalOpen(true)
+                  }}
+                  className="btn-secondary btn-sm"
+                >
+                  + Tambah Sesi
+                </button>
               </div>
             ) : (
               <>
@@ -462,30 +536,20 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
                         <span className="mono-figure text-sm font-medium text-ink">
                           {s.date} ({s.startTime}-{s.endTime})
                         </span>
-                        <StatusBadge
-                          label={
-                            s.executionStatus === 'COMPLETED'
-                              ? 'Selesai'
-                              : s.executionStatus === 'CANCELLED'
-                                ? 'Batal'
-                                : s.monthStatus === 'PUBLISHED'
-                                  ? 'Published'
-                                  : 'Draft'
-                          }
-                          tone={
-                            s.executionStatus === 'CANCELLED'
-                              ? 'neutral'
-                              : s.monthStatus === 'PUBLISHED'
-                                ? 'success'
-                                : 'brand'
-                          }
-                        />
+                        {s.executionStatus === 'COMPLETED' ? (
+                          <StatusBadge label="Selesai" tone="success" />
+                        ) : s.executionStatus === 'CANCELLED' ? (
+                          <StatusBadge label="Batal" tone="neutral" />
+                        ) : s.monthStatus === 'PUBLISHED' ? (
+                          <span className="text-xs text-muted">Published</span>
+                        ) : (
+                          <StatusBadge label="Draft" tone="brand" />
+                        )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-ink">{s.className}</span>
-                        <StatusBadge label={s.subjectCode} tone="brand" />
-                        <span className="text-xs text-muted">Ruang {s.roomName}</span>
-                      </div>
+                      <p className="text-sm font-medium text-ink">
+                        {s.className} · {s.subjectCode}{' '}
+                        <span className="text-xs font-normal text-muted">· Ruang {s.roomName}</span>
+                      </p>
                       <p className="text-xs text-muted">
                         {s.tutorName} ({s.tutorEmploymentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'})
                       </p>
@@ -570,24 +634,15 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
                           <td className="whitespace-nowrap px-3 py-3 text-ink-2">{s.roomName}</td>
                           <td className="space-y-1 px-3 py-3">
                             <div>
-                              <StatusBadge
-                                label={
-                                  s.executionStatus === 'COMPLETED'
-                                    ? 'Selesai'
-                                    : s.executionStatus === 'CANCELLED'
-                                      ? 'Batal'
-                                      : s.monthStatus === 'PUBLISHED'
-                                        ? 'Published'
-                                        : 'Draft'
-                                }
-                                tone={
-                                  s.executionStatus === 'CANCELLED'
-                                    ? 'neutral'
-                                    : s.monthStatus === 'PUBLISHED'
-                                      ? 'success'
-                                      : 'brand'
-                                }
-                              />
+                              {s.executionStatus === 'COMPLETED' ? (
+                                <StatusBadge label="Selesai" tone="success" />
+                              ) : s.executionStatus === 'CANCELLED' ? (
+                                <StatusBadge label="Batal" tone="neutral" />
+                              ) : s.monthStatus === 'PUBLISHED' ? (
+                                <span className="text-xs text-muted">Published</span>
+                              ) : (
+                                <StatusBadge label="Draft" tone="brand" />
+                              )}
                             </div>
                             {s.tutorOnLeave && (
                               <div>
@@ -640,133 +695,187 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
             )}
           </section>
 
-          {/* Right 1/3: Real-Time Rule Validators */}
-          <div className="space-y-4">
-            <section className="surface-well p-4">
-              <h2 className="text-base font-bold text-ink">Validator 3x / Minggu per Kelas</h2>
-              <p className="mt-1 text-xs text-muted">
-                Klik “Tandai Libur” pada minggu yang terpotong hari libur untuk menandai kelas perlu jadwal pengganti.
-              </p>
-              <div className="mt-3 divide-y divide-rule">
-                {filteredCompliance.map((w) => {
-                  const isReschedule = w.status === 'PERLU_RESCHEDULE'
-                  return (
-                    <div
-                      key={`${w.classGroupId}-${w.weekStart}`}
-                      className="space-y-1.5 py-2.5 text-xs first:pt-0 last:pb-0"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-medium text-ink">
-                            {w.className} (M{w.weekIndex})
-                          </div>
-                          <div className="mono-figure text-muted">
-                            {w.weekStart} s.d. {w.weekEnd}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <StatusBadge
-                            label={
-                              isReschedule
-                                ? `Perlu Jadwal Pengganti (${w.scheduledCount}/${w.targetCount})`
-                                : `${w.scheduledCount}/${w.targetCount}`
-                            }
-                            tone={
-                              w.status === 'PAS'
-                                ? 'success'
-                                : isReschedule
-                                  ? 'warning'
-                                  : w.status === 'KURANG' || w.status === 'DIKECUALIKAN'
-                                    ? 'neutral'
-                                    : 'warning'
-                            }
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleExempt(w.weekStart, w.isExempt)}
-                            className="btn-ghost btn-sm whitespace-nowrap"
-                          >
-                            {w.isExempt ? 'Batal Libur' : 'Tandai Libur'}
-                          </button>
-                        </div>
-                      </div>
-                      {isReschedule && (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-muted">
-                            Terpotong libur: perlu {Math.max(0, w.targetCount - w.scheduledCount)} sesi pengganti
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingSession({
-                                classGroupId: w.classGroupId,
-                                date: w.weekStart,
-                                startTime: '16:00',
-                                endTime: '17:30',
-                                notes: 'Jadwal pengganti (terpotong hari libur)'
-                              })
-                              setModalOpen(true)
-                            }}
-                            className="btn-soft btn-sm whitespace-nowrap"
-                          >
-                            + Pengganti
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
+          {/* Right 1/3: Consolidated Tabbed Validator Panel */}
+          <section className="surface-panel">
+            <div className="border-b border-rule px-4 py-3.5">
+              <h2 className="text-base font-bold text-ink">Validator Aturan</h2>
+              <div className="mt-3">
+                <SegmentedTabs
+                  idPrefix={`${baseId}-val`}
+                  ariaLabel="Kategori validator"
+                  activeId={validatorTab}
+                  onChange={setValidatorTab}
+                  fullWidth
+                  tabs={[
+                    {
+                      id: 'weekly',
+                      label: '3x/Minggu',
+                      badge: underTargetCount > 0 ? underTargetCount : undefined
+                    },
+                    { id: 'quotas', label: 'Mapel' },
+                    {
+                      id: 'tutors',
+                      label: 'Tentor',
+                      alertDot: Boolean(summary?.contractPriorityAlert),
+                      alertLabel: 'Peringatan prioritas kontrak'
+                    }
+                  ]}
+                />
               </div>
-            </section>
+            </div>
 
-            <section className="surface-panel p-4">
-              <h2 className="text-base font-bold text-ink">Validator Komposisi Mapel Bulanan</h2>
-              <div className="mt-3 divide-y divide-rule">
-                {filteredQuotas.length === 0 ? (
-                  <p className="text-xs text-muted">
-                    Belum ada target kuota mapel untuk bulan ini. Atur di menu Master Data.
+            <div
+              id={`${baseId}-val-panel-${validatorTab}`}
+              role="tabpanel"
+              aria-labelledby={`${baseId}-val-tab-${validatorTab}`}
+              className="p-4"
+            >
+              {validatorTab === 'weekly' && (
+                <div>
+                  <p className="mb-3 text-xs text-muted">
+                    Tandai minggu libur untuk menjadwalkan sesi pengganti pada minggu terkait.
                   </p>
-                ) : (
-                  filteredQuotas.map((q) => (
-                    <div
-                      key={`${q.classGroupId}-${q.subjectId}`}
-                      className="flex items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
-                    >
-                      <div>
-                        <span className="font-medium text-ink">{q.className}</span>{' '}
-                        <span className="text-muted">({q.subjectCode})</span>
-                      </div>
-                      <StatusBadge
-                        label={`${q.scheduledCount}/${q.targetCount}`}
-                        tone={q.status === 'PAS' ? 'success' : q.status === 'KURANG' ? 'neutral' : 'warning'}
-                      />
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
+                  {weekGroups.length === 0 ? (
+                    <p className="text-xs text-muted">Belum ada data evaluasi mingguan.</p>
+                  ) : (
+                    <div className="divide-y divide-rule">
+                      {weekGroups.map((grp) => (
+                        <div key={grp.weekStart} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-ink">Minggu {grp.weekIndex}</p>
+                              <p className="mono-figure text-[11px] text-muted">
+                                {grp.weekStart} s.d. {grp.weekEnd}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleExempt(grp.weekStart, grp.isExempt)}
+                              className="btn-ghost btn-sm shrink-0 whitespace-nowrap"
+                            >
+                              {grp.isExempt ? 'Batal Libur' : 'Tandai Libur'}
+                            </button>
+                          </div>
 
-            <section className="surface-panel p-4">
-              <h2 className="text-base font-bold text-ink">Prioritas Tentor Kontrak vs Freelance</h2>
-              {summary?.contractPriorityAlert && (
-                <div className="mt-2.5 rounded-input border border-warn-rule bg-warn-soft p-2.5 text-xs text-warn-ink">
-                  {summary.contractPriorityAlert}
+                          <div className="space-y-1.5 pl-2">
+                            {grp.items.map((w) => {
+                              const isReschedule = w.status === 'PERLU_RESCHEDULE'
+                              return (
+                                <div
+                                  key={`${w.classGroupId}-${w.weekStart}`}
+                                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                                >
+                                  <span className="font-medium text-ink">{w.className}</span>
+                                  <div className="flex items-center gap-1.5">
+                                    {w.status === 'PAS' ? (
+                                      <span className="mono-figure font-medium text-ok-ink">
+                                        {w.scheduledCount}/{w.targetCount}
+                                      </span>
+                                    ) : (
+                                      <StatusBadge
+                                        label={
+                                          isReschedule
+                                            ? `Pengganti (${w.scheduledCount}/${w.targetCount})`
+                                            : `${w.scheduledCount}/${w.targetCount}`
+                                        }
+                                        tone={
+                                          w.status === 'KURANG' || w.status === 'DIKECUALIKAN'
+                                            ? 'neutral'
+                                            : 'warning'
+                                        }
+                                      />
+                                    )}
+                                    {isReschedule && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingSession({
+                                            classGroupId: w.classGroupId,
+                                            date: w.weekStart,
+                                            startTime: '16:00',
+                                            endTime: '17:30',
+                                            notes: 'Jadwal pengganti (terpotong hari libur)'
+                                          })
+                                          setModalOpen(true)
+                                        }}
+                                        className="btn-soft btn-sm whitespace-nowrap"
+                                      >
+                                        + Pengganti
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
-              <div className="mt-3 divide-y divide-rule">
-                {(summary?.tutorWorkloads || []).map((w) => (
-                  <div key={w.tutorId} className="flex items-center justify-between py-2 text-xs first:pt-0 last:pb-0">
-                    <span className="text-ink">
-                      {w.tutorName} ({w.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'})
-                    </span>
-                    <span className={`mono-figure font-medium ${w.freelanceAlert ? 'text-warn-ink' : 'text-ink'}`}>
-                      {w.sessionCount} sesi
-                    </span>
+
+              {validatorTab === 'quotas' && (
+                <div className="divide-y divide-rule">
+                  {filteredQuotas.length === 0 ? (
+                    <p className="text-xs text-muted">
+                      Belum ada target kuota mapel untuk bulan ini. Atur di menu Master Data.
+                    </p>
+                  ) : (
+                    filteredQuotas.map((q) => (
+                      <div
+                        key={`${q.classGroupId}-${q.subjectId}`}
+                        className="flex items-center justify-between gap-2 py-2.5 text-xs first:pt-0 last:pb-0"
+                      >
+                        <div>
+                          <span className="font-medium text-ink">{q.className}</span>{' '}
+                          <span className="text-muted">({q.subjectCode})</span>
+                        </div>
+                        {q.status === 'PAS' ? (
+                          <span className="mono-figure font-medium text-ok-ink">
+                            {q.scheduledCount}/{q.targetCount}
+                          </span>
+                        ) : (
+                          <StatusBadge
+                            label={`${q.scheduledCount}/${q.targetCount}`}
+                            tone={q.status === 'KURANG' ? 'neutral' : 'warning'}
+                          />
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {validatorTab === 'tutors' && (
+                <div>
+                  {summary?.contractPriorityAlert && (
+                    <div role="status" aria-live="polite" className="mb-3 rounded-input border border-warn-rule bg-warn-soft p-2.5 text-xs text-warn-ink">
+                      {summary.contractPriorityAlert}
+                    </div>
+                  )}
+                  <div className="divide-y divide-rule">
+                    {(summary?.tutorWorkloads || []).map((w) => (
+                      <div
+                        key={w.tutorId}
+                        className="flex items-center justify-between py-2.5 text-xs first:pt-0 last:pb-0"
+                      >
+                        <span className="text-ink">
+                          {w.tutorName}{' '}
+                          <span className="text-muted">
+                            ({w.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'})
+                          </span>
+                        </span>
+                        <span className={`mono-figure font-medium ${w.freelanceAlert ? 'text-warn-ink' : 'text-ink'}`}>
+                          {w.sessionCount} sesi
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </section>
-          </div>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
 
@@ -816,13 +925,13 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
           </dl>
 
           {conflictCount > 0 && (
-            <div className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
+            <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
               Masih ada {conflictCount} konflik jadwal lintas cabang dengan Cabang Kebumen. Sebaiknya selesaikan bentrok terlebih dahulu sebelum mengirim jadwal ke tentor atau kelas.
             </div>
           )}
 
           {totalSessions === 0 && (
-            <div className="rounded-input border border-warn-rule bg-warn-soft p-3 text-xs text-warn-ink">
+            <div role="status" className="rounded-input border border-warn-rule bg-warn-soft p-3 text-xs text-warn-ink">
               Belum ada sesi pada bulan {monthYear}. Tambahkan minimal satu sesi sebelum publikasi.
             </div>
           )}
@@ -853,12 +962,12 @@ export function MonthlySchedulePage({ defaultMonth = '2026-12' }: MonthlySchedul
         onClose={closeCopyModal}
         preventClose={copying}
         title="Salin Pola Jadwal Mingguan"
-        subtitle="Salin seluruh sesi aktif dari satu minggu (Senin) ke minggu target; sesi yang bentrok otomatis dilewati."
+        subtitle="Salin seluruh sesi aktif dari satu minggu (mulai Senin) ke minggu target; sesi yang bentrok otomatis dilewati."
         maxWidth="max-w-md"
       >
         <div className="space-y-4">
           {copyError && (
-            <div className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
+            <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
               {copyError}
             </div>
           )}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { getAppAPI } from '../api/client'
 import type { AppSettings, AppUpdateInfo, AppUpdateProgress, AuditLog } from '../types'
+import { SegmentedTabs } from '../components/SegmentedTabs'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SplitPanelSkeleton } from '../components/Skeleton'
 
@@ -8,6 +9,13 @@ interface SettingsPageProps {
   updateInfo?: AppUpdateInfo | null
   onUpdateInfoChange?: (info: AppUpdateInfo | null) => void
 }
+
+const DEFAULT_WA_TUTOR =
+  'Yth. {nama_tentor},\nBerikut jadwal mengajar Anda untuk {tanggal}:\n\n{daftar_sesi}\n\nMohon konfirmasi apabila ada kendala. Terima kasih.'
+const DEFAULT_WA_CLASS =
+  'Halo teman-teman kelas {nama_kelas},\nBerikut jadwal belajar untuk {tanggal}:\n\n{daftar_sesi}\n\nJika ada request mapel atau usulan ganti jam untuk pertemuan berikutnya, silakan kabari admin.'
+const DEFAULT_WA_ASK =
+  'Halo {nama_perwakilan} (Kelas {nama_kelas}),\nUntuk jadwal belajar minggu depan, apakah teman-teman ada request pendalaman mapel tertentu atau usulan ganti jam?\nSilakan balas pesan ini dengan format:\n- Jenis: Request Mapel / Ganti Jam\n- Mapel / Jam yang diinginkan:\n- Alasan singkat:'
 
 function formatFileSize(bytes: number): string {
   if (!bytes || bytes <= 0) return ''
@@ -27,6 +35,7 @@ function formatPublishedDate(iso: string): string {
 
 export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }: SettingsPageProps = {}) {
   const baseId = useId()
+  const [settingsTab, setSettingsTab] = useState<'rules' | 'backup' | 'audit'>('rules')
   const [cfg, setCfg] = useState<AppSettings | null>(null)
   const [dbPath, setDbPath] = useState('')
   const [appVersion, setAppVersion] = useState('')
@@ -39,6 +48,8 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
   const [seeding, setSeeding] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
+  const [restoring, setRestoring] = useState(false)
 
   const [localUpdateInfo, setLocalUpdateInfo] = useState<AppUpdateInfo | null>(propUpdateInfo ?? null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
@@ -161,6 +172,10 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
     if (!cfg) return
     setError('')
     setNotice('')
+    if (!cfg.waTutorTemplate.includes('{daftar_sesi}') || !cfg.waClassTemplate.includes('{daftar_sesi}')) {
+      setError('Template WA Tentor dan Template WA Kelas harus menyertakan variabel {daftar_sesi}.')
+      return
+    }
     setSaving(true)
     try {
       await getAppAPI().SaveSettings(cfg)
@@ -173,13 +188,26 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
     }
   }
 
+  const handleResetTemplates = () => {
+    if (!cfg) return
+    setCfg({
+      ...cfg,
+      waTutorTemplate: DEFAULT_WA_TUTOR,
+      waClassTemplate: DEFAULT_WA_CLASS,
+      waAskRequestTemplate: DEFAULT_WA_ASK
+    })
+    setNotice('Template WhatsApp dikembalikan ke bawaan. Klik “Simpan Pengaturan” untuk menerapkan.')
+  }
+
   const handleChooseBackupDir = async () => {
     setError('')
     setNotice('')
     try {
       const dir = await getAppAPI().ChooseBackupDirectoryDialog()
       if (dir && cfg) {
-        setCfg({ ...cfg, backupDir: dir })
+        const nextCfg = { ...cfg, backupDir: dir }
+        setCfg(nextCfg)
+        await getAppAPI().SaveSettings(nextCfg)
         setNotice(`Folder backup otomatis disimpan ke: ${dir}`)
       }
     } catch (err) {
@@ -198,17 +226,22 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
     }
   }
 
-  const handleRestore = async () => {
+  const confirmRestore = async () => {
+    setRestoring(true)
     setError('')
     setNotice('')
     try {
       const src = await getAppAPI().RestoreDatabaseDialog()
+      setRestoreConfirmOpen(false)
       if (src) {
         setNotice(`Database berhasil dipulihkan dari: ${src}`)
         await load(true)
       }
     } catch (err) {
+      setRestoreConfirmOpen(false)
       setError(err instanceof Error ? err.message : 'Gagal memulihkan database.')
+    } finally {
+      setRestoring(false)
     }
   }
 
@@ -247,20 +280,44 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-ink">Pengaturan, Backup &amp; Riwayat Perubahan</h1>
-        <p className="mt-1 max-w-[65ch] text-sm text-muted">
-          Sesuaikan durasi travel buffer Kebumen, template pesan WhatsApp, lokasi backup SQLite, dan pantau audit log lokal.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold text-ink">Pengaturan</h1>
       </div>
 
+      <SegmentedTabs
+        idPrefix={`${baseId}-settings`}
+        ariaLabel="Kategori pengaturan"
+        activeId={settingsTab}
+        onChange={setSettingsTab}
+        tabs={[
+          { id: 'rules', label: 'Aturan & Template WA' },
+          {
+            id: 'backup',
+            label: 'Backup & Pembaruan',
+            alertDot: Boolean(activeUpdateInfo?.updateAvailable),
+            alertLabel: 'Pembaruan tersedia'
+          },
+          { id: 'audit', label: `Riwayat Audit (${logs.length})` }
+        ]}
+      />
+
       {error && (
-        <div className="rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink"
+        >
+          <span>{error}</span>
+          <button type="button" onClick={() => void load()} className="btn-danger btn-sm">
+            Muat Ulang
+          </button>
         </div>
       )}
       {notice && (
-        <div className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink"
+        >
           {notice}
         </div>
       )}
@@ -268,263 +325,301 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
       {loading ? (
         <SplitPanelSkeleton />
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {cfg ? (
-            <form onSubmit={(e) => void handleSave(e)} className="surface-panel space-y-4 p-5">
-              <h2 className="text-base font-bold text-ink">Parameter Aturan &amp; Template WhatsApp</h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label htmlFor={`${baseId}-buf`} className="mb-1 block text-xs font-medium text-muted">
-                    Travel Buffer Kebumen (min. 30 menit)
-                  </label>
-                  <input
-                    id={`${baseId}-buf`}
-                    type="number"
-                    min={30}
-                    max={180}
-                    value={cfg.travelBufferMinutes}
-                    onChange={(e) => setCfg({ ...cfg, travelBufferMinutes: Number(e.target.value) })}
-                    className="field mono-figure"
-                  />
+        <div
+          id={`${baseId}-settings-panel-${settingsTab}`}
+          role="tabpanel"
+          aria-labelledby={`${baseId}-settings-tab-${settingsTab}`}
+        >
+          {settingsTab === 'rules' &&
+            (cfg ? (
+              <form onSubmit={(e) => void handleSave(e)} className="surface-panel max-w-3xl space-y-4 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-ink">Parameter Aturan &amp; Template WhatsApp</h2>
+                  <button
+                    type="button"
+                    onClick={handleResetTemplates}
+                    className="btn-ghost btn-sm whitespace-nowrap"
+                  >
+                    Reset Template Default
+                  </button>
                 </div>
-                <div>
-                  <label htmlFor={`${baseId}-wk`} className="mb-1 block text-xs font-medium text-muted">
-                    Target Default / Minggu
-                  </label>
-                  <input
-                    id={`${baseId}-wk`}
-                    type="number"
-                    min={1}
-                    max={7}
-                    value={cfg.defaultWeeklyTarget}
-                    onChange={(e) => setCfg({ ...cfg, defaultWeeklyTarget: Number(e.target.value) })}
-                    className="field mono-figure"
-                  />
-                </div>
-                <div>
-                  <label htmlFor={`${baseId}-min`} className="mb-1 block text-xs font-medium text-muted">
-                    Min. Sesi Kontrak / Bln
-                  </label>
-                  <input
-                    id={`${baseId}-min`}
-                    type="number"
-                    min={0}
-                    value={cfg.defaultContractMinSessions}
-                    onChange={(e) => setCfg({ ...cfg, defaultContractMinSessions: Number(e.target.value) })}
-                    className="field mono-figure"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor={`${baseId}-wa-tutor`} className="mb-1 block text-xs font-medium text-muted">
-                  Template WA Tentor (variabel: {'{nama_tentor}'}, {'{tanggal}'}, {'{daftar_sesi}'})
-                </label>
-                <textarea
-                  id={`${baseId}-wa-tutor`}
-                  rows={4}
-                  value={cfg.waTutorTemplate}
-                  onChange={(e) => setCfg({ ...cfg, waTutorTemplate: e.target.value })}
-                  className="field-textarea text-xs"
-                />
-              </div>
-
-              <div>
-                <label htmlFor={`${baseId}-wa-class`} className="mb-1 block text-xs font-medium text-muted">
-                  Template WA Kelas (variabel: {'{nama_kelas}'}, {'{tanggal}'}, {'{daftar_sesi}'})
-                </label>
-                <textarea
-                  id={`${baseId}-wa-class`}
-                  rows={4}
-                  value={cfg.waClassTemplate}
-                  onChange={(e) => setCfg({ ...cfg, waClassTemplate: e.target.value })}
-                  className="field-textarea text-xs"
-                />
-              </div>
-
-              <div>
-                <label htmlFor={`${baseId}-wa-ask`} className="mb-1 block text-xs font-medium text-muted">
-                  Template WA Tanya Request Siswa (variabel: {'{nama_perwakilan}'}, {'{nama_kelas}'})
-                </label>
-                <textarea
-                  id={`${baseId}-wa-ask`}
-                  rows={4}
-                  value={cfg.waAskRequestTemplate}
-                  onChange={(e) => setCfg({ ...cfg, waAskRequestTemplate: e.target.value })}
-                  className="field-textarea text-xs"
-                />
-              </div>
-
-              <p className="text-xs text-muted">
-                Sistem memblokir otomatis jadwal lintas cabang di dalam rentang buffer minimal 30 menit dan memberi peringatan efisiensi bila jeda melebihi 120 menit.
-              </p>
-              <button type="submit" disabled={saving} className="btn-primary whitespace-nowrap">
-                {saving ? 'Menyimpan Pengaturan…' : 'Simpan Pengaturan'}
-              </button>
-            </form>
-          ) : (
-            <section className="surface-panel p-5 text-sm text-muted">
-              Pengaturan operasional tidak tersedia. Coba muat ulang halaman ini.
-            </section>
-          )}
-
-          <div className="space-y-5">
-            <section className="surface-well space-y-3.5 p-5">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-ink">Pembaruan Aplikasi (Auto-Update)</h2>
-                  <p className="mt-0.5 text-xs text-muted">
-                    Versi terinstal:{' '}
-                    <span className="mono-figure font-medium text-ink">
-                      {activeUpdateInfo?.currentVersion || appVersion || '-'}
-                    </span>
-                    {activeUpdateInfo?.installMode && (
-                      <span className="ml-2 inline-flex items-center rounded-input bg-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
-                        {activeUpdateInfo.installMode === 'portable' ? 'Portable' : 'Installer'}
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={checkingUpdate || updating}
-                  onClick={() => void handleCheckUpdate()}
-                  className="btn-secondary btn-sm whitespace-nowrap"
-                >
-                  {checkingUpdate ? 'Memeriksa…' : 'Cek Pembaruan'}
-                </button>
-              </div>
-
-              {updateError && (
-                <div className="rounded-input border border-danger-rule bg-danger-soft px-3 py-2 text-xs text-danger-ink">
-                  {updateError}
-                </div>
-              )}
-
-              {activeUpdateInfo?.updateAvailable ? (
-                <div className="space-y-3 rounded-input border border-ok-rule bg-ok-soft p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-ok-ink">
-                      Versi baru tersedia:{' '}
-                      <span className="mono-figure">
-                        {activeUpdateInfo.currentVersion || appVersion} → {activeUpdateInfo.latestVersion}
-                      </span>
-                    </p>
-                    <p className="mono-figure text-xs text-ok-ink">
-                      {[
-                        formatFileSize(activeUpdateInfo.assetSize),
-                        formatPublishedDate(activeUpdateInfo.publishedAt)
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor={`${baseId}-buf`} className="mb-1 block text-xs font-medium text-muted">
+                      Travel Buffer Kebumen (min. 30 mnt)
+                    </label>
+                    <input
+                      id={`${baseId}-buf`}
+                      type="number"
+                      min={30}
+                      max={180}
+                      value={cfg.travelBufferMinutes}
+                      onChange={(e) => setCfg({ ...cfg, travelBufferMinutes: Number(e.target.value) })}
+                      className="field mono-figure"
+                    />
                   </div>
-
-                  {activeUpdateInfo.releaseNotes && (
-                    <div className="max-h-28 overflow-y-auto rounded-input border border-ok-rule bg-surface px-3 py-2 text-xs text-ink-2 whitespace-pre-wrap">
-                      {activeUpdateInfo.releaseNotes}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={updating}
-                      onClick={() => setUpdateOpen(true)}
-                      className="btn-primary btn-sm whitespace-nowrap"
-                    >
-                      {updating ? 'Memproses Update…' : 'Backup & Update Sekarang'}
-                    </button>
-                    {activeUpdateInfo.releaseUrl && (
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenReleaseURL(activeUpdateInfo.releaseUrl)}
-                        className="btn-secondary btn-sm whitespace-nowrap"
-                      >
-                        Lihat di GitHub
-                      </button>
-                    )}
+                  <div>
+                    <label htmlFor={`${baseId}-wk`} className="mb-1 block text-xs font-medium text-muted">
+                      Target Default / Minggu
+                    </label>
+                    <input
+                      id={`${baseId}-wk`}
+                      type="number"
+                      min={1}
+                      max={7}
+                      value={cfg.defaultWeeklyTarget}
+                      onChange={(e) => setCfg({ ...cfg, defaultWeeklyTarget: Number(e.target.value) })}
+                      className="field mono-figure"
+                    />
                   </div>
-                </div>
-              ) : (
-                updateChecked &&
-                !updateError && (
-                  <p className="text-xs font-medium text-ok-ink">
-                    Aplikasi sudah menggunakan versi terbaru.
-                  </p>
-                )
-              )}
-
-              {updateProgress && (
-                <div className="space-y-1.5 rounded-input border border-rule bg-surface p-3">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-ink">{updateProgress.message}</span>
-                    <span className="mono-figure shrink-0 text-muted">{updateProgress.percent}%</span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-paper-2">
-                    <div
-                      className="h-full rounded-full bg-accent transition-[width] duration-200 ease-out"
-                      style={{ width: `${Math.max(0, Math.min(100, updateProgress.percent))}%` }}
+                  <div>
+                    <label htmlFor={`${baseId}-min`} className="mb-1 block text-xs font-medium text-muted">
+                      Min. Sesi Kontrak / Bln
+                    </label>
+                    <input
+                      id={`${baseId}-min`}
+                      type="number"
+                      min={0}
+                      value={cfg.defaultContractMinSessions}
+                      onChange={(e) => setCfg({ ...cfg, defaultContractMinSessions: Number(e.target.value) })}
+                      className="field mono-figure"
                     />
                   </div>
                 </div>
-              )}
 
-              <p className="text-xs text-muted">
-                Setiap pembaruan otomatis membuat backup database SQLite terlebih dahulu, memverifikasi checksum SHA-256, lalu mengganti aplikasi lama.
-              </p>
-            </section>
+                <div>
+                  <label htmlFor={`${baseId}-wa-tutor`} className="mb-1 block text-xs font-medium text-muted">
+                    Template WA Tentor ({'{nama_tentor}'}, {'{tanggal}'}, {'{daftar_sesi}'})
+                  </label>
+                  <textarea
+                    id={`${baseId}-wa-tutor`}
+                    rows={4}
+                    value={cfg.waTutorTemplate}
+                    onChange={(e) => setCfg({ ...cfg, waTutorTemplate: e.target.value })}
+                    className="field-textarea text-xs"
+                  />
+                </div>
 
-            <section className="surface-well space-y-3.5 p-5">
-              <h2 className="text-base font-bold text-ink">Database SQLite Lokal &amp; Backup</h2>
-              <p className="break-all text-xs text-muted">
-                Lokasi DB aktif: <span className="mono-figure text-ink">{dbPath}</span>
-              </p>
-              {cfg?.backupDir && (
-                <p className="break-all text-xs text-muted">
-                  Folder Backup Default: <span className="mono-figure text-ink">{cfg.backupDir}</span>
+                <div>
+                  <label htmlFor={`${baseId}-wa-class`} className="mb-1 block text-xs font-medium text-muted">
+                    Template WA Kelas ({'{nama_kelas}'}, {'{tanggal}'}, {'{daftar_sesi}'})
+                  </label>
+                  <textarea
+                    id={`${baseId}-wa-class`}
+                    rows={4}
+                    value={cfg.waClassTemplate}
+                    onChange={(e) => setCfg({ ...cfg, waClassTemplate: e.target.value })}
+                    className="field-textarea text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor={`${baseId}-wa-ask`} className="mb-1 block text-xs font-medium text-muted">
+                    Template WA Tanya Request ({'{nama_perwakilan}'}, {'{nama_kelas}'})
+                  </label>
+                  <textarea
+                    id={`${baseId}-wa-ask`}
+                    rows={4}
+                    value={cfg.waAskRequestTemplate}
+                    onChange={(e) => setCfg({ ...cfg, waAskRequestTemplate: e.target.value })}
+                    className="field-textarea text-xs"
+                  />
+                </div>
+
+                <p className="text-xs text-muted">
+                  Sistem memblokir otomatis jadwal lintas cabang di dalam rentang buffer minimal 30 menit dan memberi peringatan efisiensi bila jeda melebihi 120 menit.
                 </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleChooseBackupDir()}
-                  className="btn-secondary btn-sm whitespace-nowrap"
-                >
-                  Pilih Folder Backup (OneDrive/Drive)
+                <button type="submit" disabled={saving} className="btn-primary whitespace-nowrap">
+                  {saving ? 'Menyimpan…' : 'Simpan Pengaturan'}
                 </button>
-                <button type="button" onClick={() => void handleBackup()} className="btn-soft btn-sm whitespace-nowrap">
-                  Backup Database Sekarang
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleRestore()}
-                  className="btn-secondary btn-sm whitespace-nowrap"
-                >
-                  Restore dari File Backup
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-2 border-t border-rule pt-3.5">
-                <button
-                  type="button"
-                  onClick={() => setSeedOpen(true)}
-                  className="btn-soft btn-sm whitespace-nowrap"
-                >
-                  Muat Ulang Data Contoh (Demo)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setResetOpen(true)}
-                  className="btn-danger btn-sm whitespace-nowrap"
-                >
-                  Kosongkan Semua Data
-                </button>
-              </div>
-            </section>
+              </form>
+            ) : (
+              <section className="surface-panel p-5 text-sm text-muted">
+                Pengaturan operasional tidak tersedia. Coba muat ulang halaman ini.
+              </section>
+            ))}
 
+          {settingsTab === 'backup' && (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <section className="surface-panel space-y-3.5 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-ink">Pembaruan Aplikasi</h2>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Versi terinstal:{' '}
+                      <span className="mono-figure font-medium text-ink">
+                        {activeUpdateInfo?.currentVersion || appVersion || '-'}
+                      </span>
+                      {activeUpdateInfo?.installMode && (
+                        <span className="ml-2 text-[11px] text-muted">
+                          ({activeUpdateInfo.installMode === 'portable' ? 'Portable' : 'Installer'})
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={checkingUpdate || updating}
+                    onClick={() => void handleCheckUpdate()}
+                    className="btn-secondary btn-sm whitespace-nowrap"
+                  >
+                    {checkingUpdate ? 'Memeriksa…' : 'Cek Pembaruan'}
+                  </button>
+                </div>
+
+                {updateError && (
+                  <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft px-3 py-2 text-xs text-danger-ink">
+                    {updateError}
+                  </div>
+                )}
+
+                {activeUpdateInfo?.updateAvailable ? (
+                  <div className="space-y-3 rounded-input border border-ok-rule bg-ok-soft p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-ok-ink">
+                        Versi baru tersedia:{' '}
+                        <span className="mono-figure">
+                          {activeUpdateInfo.currentVersion || appVersion} → {activeUpdateInfo.latestVersion}
+                        </span>
+                      </p>
+                      <p className="mono-figure text-xs text-ok-ink">
+                        {[
+                          formatFileSize(activeUpdateInfo.assetSize),
+                          formatPublishedDate(activeUpdateInfo.publishedAt)
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+
+                    {activeUpdateInfo.releaseNotes && (
+                      <div className="max-h-28 overflow-y-auto whitespace-pre-wrap rounded-input border border-ok-rule bg-surface px-3 py-2 text-xs text-ink-2">
+                        {activeUpdateInfo.releaseNotes}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={updating}
+                        onClick={() => setUpdateOpen(true)}
+                        className="btn-primary btn-sm whitespace-nowrap"
+                      >
+                        {updating ? 'Memproses Update…' : 'Backup & Update Sekarang'}
+                      </button>
+                      {activeUpdateInfo.releaseUrl && (
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenReleaseURL(activeUpdateInfo.releaseUrl)}
+                          className="btn-secondary btn-sm whitespace-nowrap"
+                        >
+                          Lihat di GitHub
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  updateChecked &&
+                  !updateError && (
+                    <p role="status" aria-live="polite" className="text-xs font-medium text-ok-ink">
+                      Aplikasi sudah menggunakan versi terbaru.
+                    </p>
+                  )
+                )}
+
+                {updateProgress && (
+                  <div className="space-y-1.5 rounded-input border border-rule bg-paper p-3">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-ink">{updateProgress.message}</span>
+                      <span className="mono-figure shrink-0 text-muted">{updateProgress.percent}%</span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label={updateProgress.message}
+                      aria-valuenow={Math.max(0, Math.min(100, updateProgress.percent))}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-2 w-full overflow-hidden rounded-full bg-paper-3"
+                    >
+                      <div
+                        className="h-full rounded-full bg-accent transition-[width] duration-200 ease-out"
+                        style={{ width: `${Math.max(0, Math.min(100, updateProgress.percent))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-xs text-muted">
+                  Setiap pembaruan otomatis membuat backup database SQLite dan memverifikasi checksum SHA-256 sebelum mengganti file aplikasi.
+                </p>
+              </section>
+
+              <section className="surface-panel space-y-4 p-5">
+                <div className="space-y-2.5">
+                  <h2 className="text-base font-bold text-ink">Database SQLite &amp; Backup</h2>
+                  <p className="break-all text-xs text-muted">
+                    Lokasi DB aktif: <span className="mono-figure text-ink">{dbPath}</span>
+                  </p>
+                  {cfg?.backupDir && (
+                    <p className="break-all text-xs text-muted">
+                      Folder Backup Default: <span className="mono-figure text-ink">{cfg.backupDir}</span>
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleChooseBackupDir()}
+                      className="btn-secondary btn-sm whitespace-nowrap"
+                    >
+                      Pilih Folder Backup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleBackup()}
+                      className="btn-soft btn-sm whitespace-nowrap"
+                    >
+                      Backup Sekarang
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRestoreConfirmOpen(true)}
+                      className="btn-secondary btn-sm whitespace-nowrap"
+                    >
+                      Restore dari Backup
+                    </button>
+                  </div>
+                </div>
+
+                <div className="border-t border-rule pt-4">
+                  <h3 className="text-sm font-bold text-ink">Data Demo &amp; Reset</h3>
+                  <p className="mt-1 text-xs text-muted">
+                    Muat dataset simulasi untuk pengujian atau kosongkan database lokal.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSeedOpen(true)}
+                      className="btn-secondary btn-sm whitespace-nowrap"
+                    >
+                      Muat Data Contoh (Demo)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setResetOpen(true)}
+                      className="btn-danger btn-sm whitespace-nowrap"
+                    >
+                      Kosongkan Semua Data
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {settingsTab === 'audit' && (
             <section className="surface-panel p-5">
               <h2 className="mb-3 text-base font-bold text-ink">Riwayat Perubahan Lokal (Audit Log)</h2>
-              <div className="max-h-72 divide-y divide-rule overflow-y-auto pr-1">
+              <div className="max-h-[540px] divide-y divide-rule overflow-y-auto pr-1">
                 {logs.length === 0 ? (
                   <p className="py-4 text-xs text-muted">Belum ada catatan aktivitas.</p>
                 ) : (
@@ -542,9 +637,19 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
                 )}
               </div>
             </section>
-          </div>
+          )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={restoreConfirmOpen}
+        title="Pulihkan Database dari Backup?"
+        description="Memilih file backup akan menimpa seluruh data SQLite lokal yang sedang aktif saat ini. Pastikan Anda sudah membuat backup data terbaru jika diperlukan."
+        confirmLabel="Pilih File Backup"
+        busy={restoring}
+        onCancel={() => setRestoreConfirmOpen(false)}
+        onConfirm={confirmRestore}
+      />
 
       <ConfirmDialog
         open={seedOpen}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { getAppAPI } from '../api/client'
 import type {
   ClassGroup,
@@ -6,15 +6,20 @@ import type {
   RequestImpactPreview,
   Room,
   StudentRequest,
-  Subject
+  Subject,
+  TutorCandidate
 } from '../types'
 import { StatusBadge } from '../components/StatusBadge'
+import { ActionMenu } from '../components/ActionMenu'
+import { SegmentedTabs } from '../components/SegmentedTabs'
 import { Modal } from '../components/Modal'
 import { TableSkeleton } from '../components/Skeleton'
 
 interface RequestsPageProps {
   defaultDate?: string
 }
+
+type StatusFilter = 'ALL' | 'PENDING' | 'DONE'
 
 const DEFAULT_REJECT_REASON = 'Slot/kuota belum memungkinkan pada tanggal tersebut'
 
@@ -24,11 +29,14 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
   const [classes, setClasses] = useState<ClassGroup[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL')
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
-  // New request form
+  // Create request modal
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createError, setCreateError] = useState('')
   const [classGroupId, setClassGroupId] = useState(0)
   const [requesterName, setRequesterName] = useState('')
   const [requestType, setRequestType] = useState<'SUBJECT_REQUEST' | 'RESCHEDULE'>('SUBJECT_REQUEST')
@@ -41,14 +49,19 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
   const [importingCsv, setImportingCsv] = useState(false)
 
   // Broadcast ask modal
+  const [askOpen, setAskOpen] = useState(false)
+  const [askError, setAskError] = useState('')
   const [askClassId, setAskClassId] = useState(0)
   const [askMessage, setAskMessage] = useState<DailyShareItem | null>(null)
+  const [askLoading, setAskLoading] = useState(false)
 
   // Impact preview / approval modal
   const [activeReq, setActiveReq] = useState<StudentRequest | null>(null)
   const [preview, setPreview] = useState<RequestImpactPreview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState('')
+  const [liveTutors, setLiveTutors] = useState<TutorCandidate[]>([])
+  const [rankLoading, setRankLoading] = useState(false)
   const [selectedTutorId, setSelectedTutorId] = useState(0)
   const [selectedRoomId, setSelectedRoomId] = useState(0)
   const [approveDate, setApproveDate] = useState('')
@@ -104,29 +117,98 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
     void load()
   }, [])
 
+  const generateAskForClass = useCallback(async (cid: number) => {
+    if (!cid) return
+    setAskError('')
+    setAskLoading(true)
+    try {
+      const item = await getAppAPI().GetAskRequestMessage(cid)
+      setAskMessage(item)
+    } catch (err) {
+      setAskError(err instanceof Error ? err.message : 'Gagal membuat pesan tanya request.')
+    } finally {
+      setAskLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (askOpen && askClassId > 0) {
+      void generateAskForClass(askClassId)
+    }
+  }, [askOpen, askClassId, generateAskForClass])
+
+  // Refresh tutor availability whenever approveDate/Start/End changes in the approval modal
+  useEffect(() => {
+    if (!activeReq || !preview || !approveDate || !approveStart || !approveEnd || approveStart >= approveEnd) {
+      return
+    }
+    let cancelled = false
+    const refreshTutors = async () => {
+      setRankLoading(true)
+      try {
+        const list = await getAppAPI().RankTutorsForSlot(
+          activeReq.requestedSubjectId || 0,
+          approveDate,
+          approveStart,
+          approveEnd,
+          activeReq.targetSessionId || 0
+        )
+        if (cancelled) return
+        const safe = list || []
+        setLiveTutors(safe)
+        setSelectedTutorId((prev) => {
+          const stillAvail = safe.find((t) => t.tutorId === prev && t.available)
+          if (stillAvail) return prev
+          const firstAvail = safe.find((t) => t.available) || safe[0]
+          return firstAvail?.tutorId || 0
+        })
+      } catch {
+        // Fallback to preview.suggestedTutors if live rank fails
+      } finally {
+        if (!cancelled) setRankLoading(false)
+      }
+    }
+    void refreshTutors()
+    return () => {
+      cancelled = true
+    }
+  }, [activeReq, preview, approveDate, approveStart, approveEnd])
+
+  const openCreateModal = () => {
+    setCreateError('')
+    setCreateOpen(true)
+  }
+
+  const closeCreateModal = () => {
+    if (submitting) return
+    setCreateOpen(false)
+    setCreateError('')
+  }
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
+    setCreateError('')
     setError('')
     setNotice('')
 
     if (classGroupId <= 0) {
-      setError('Pilih kelas terlebih dahulu sebelum menyimpan request.')
+      setCreateError('Pilih kelas terlebih dahulu sebelum menyimpan request.')
       return
     }
     if (!requesterName.trim()) {
-      setError('Nama pemohon atau perwakilan kelas wajib diisi.')
+      setCreateError('Nama pemohon atau perwakilan kelas wajib diisi.')
       return
     }
     if (!preferredDate) {
-      setError('Tanggal usulan wajib diisi.')
+      setCreateError('Tanggal usulan wajib diisi.')
       return
     }
     if (!preferredStartTime || !preferredEndTime || preferredStartTime >= preferredEndTime) {
-      setError('Jam selesai usulan harus lebih besar dari jam mulai.')
+      setCreateError('Jam selesai usulan harus lebih besar dari jam mulai.')
       return
     }
     if (requestType === 'SUBJECT_REQUEST' && requestedSubjectId <= 0) {
-      setError('Pilih mata pelajaran yang diminta terlebih dahulu.')
+      setCreateError('Pilih mata pelajaran yang diminta terlebih dahulu.')
       return
     }
 
@@ -144,25 +226,24 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
       })
       setRequesterName('')
       setReason('')
+      setCreateOpen(false)
       setNotice('Request siswa berhasil dicatat.')
       await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mencatat request.')
+      setCreateError(err instanceof Error ? err.message : 'Gagal mencatat request.')
     } finally {
       setSubmitting(false)
     }
   }
 
-  const handleGenerateAsk = async () => {
-    if (!askClassId) return
-    setError('')
-    setNotice('')
-    try {
-      const item = await getAppAPI().GetAskRequestMessage(askClassId)
-      setAskMessage(item)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal membuat pesan tanya request.')
-    }
+  const openAskModal = () => {
+    setAskError('')
+    setAskOpen(true)
+  }
+
+  const closeAskModal = () => {
+    setAskOpen(false)
+    setAskError('')
   }
 
   const handleImportCSV = async () => {
@@ -185,6 +266,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
   const openApprovePreview = async (req: StudentRequest) => {
     setActiveReq(req)
     setPreview(null)
+    setLiveTutors([])
     setPreviewError('')
     setApproveError('')
     setPreviewLoading(true)
@@ -195,6 +277,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
     try {
       const pv = await getAppAPI().PreviewRequestImpact(req.id)
       setPreview(pv)
+      setLiveTutors(pv.suggestedTutors || [])
       const firstAvail = pv.suggestedTutors?.find((t) => t.available) || pv.suggestedTutors?.[0]
       setSelectedTutorId(firstAvail?.tutorId || 0)
     } catch (err) {
@@ -208,6 +291,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
     if (approving) return
     setActiveReq(null)
     setPreview(null)
+    setLiveTutors([])
     setPreviewError('')
     setApproveError('')
   }
@@ -293,128 +377,172 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
     }
   }
 
+  const pendingCount = requests.filter((r) => r.status === 'PENDING').length
+  const filteredRequests = requests.filter((r) => {
+    if (statusFilter === 'PENDING') return r.status === 'PENDING'
+    if (statusFilter === 'DONE') return r.status !== 'PENDING'
+    return true
+  })
+
+  const tutorChoices = liveTutors.length > 0 ? liveTutors : preview?.suggestedTutors || []
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-ink">Penjaringan &amp; Manajemen Request Siswa</h1>
-          <p className="mt-1 max-w-[65ch] text-sm text-muted">
-            Tanyakan kebutuhan request mapel atau ganti jam ke kelas, catat request, dan cek dampak aturan sebelum disetujui.
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold text-ink">Request Siswa</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={openCreateModal} className="btn-primary whitespace-nowrap">
+            + Catat Request
+          </button>
+          <button type="button" onClick={openAskModal} className="btn-secondary whitespace-nowrap">
+            Tanya Request WA
+          </button>
+          <ActionMenu
+            label="Lainnya"
+            items={[
+              {
+                label: importingCsv ? 'Mengimpor CSV…' : 'Impor CSV (Google Form)',
+                disabled: importingCsv,
+                onClick: () => void handleImportCSV()
+              }
+            ]}
+          />
         </div>
-        <button
-          type="button"
-          disabled={importingCsv}
-          onClick={() => void handleImportCSV()}
-          className="btn-secondary shrink-0 whitespace-nowrap"
-        >
-          {importingCsv ? 'Mengimpor CSV…' : 'Impor CSV (Google Form)'}
-        </button>
       </div>
 
       {error && (
-        <div className="rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-danger-rule bg-danger-soft px-4 py-2.5 text-sm text-danger-ink"
+        >
+          <span>{error}</span>
+          <button type="button" onClick={() => void load()} className="btn-danger btn-sm">
+            Muat Ulang
+          </button>
         </div>
       )}
       {notice && (
-        <div className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-input border border-ok-rule bg-ok-soft px-4 py-2.5 text-sm text-ok-ink"
+        >
           {notice}
         </div>
       )}
 
-      {/* Broadcast Tanya Request Box */}
-      <section className="surface-well p-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-ink">Tanya Request Mapel / Ganti Jam ke Kelas</h2>
-            <p className="mt-1 text-xs text-muted">
-              Buat pesan siap kirim ke perwakilan kelas melalui WhatsApp Desktop atau salin ke grup kelas.
-            </p>
+      {loading ? (
+        <TableSkeleton rows={5} />
+      ) : (
+        <section className="surface-panel">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-5 py-3.5">
+            <h2 className="text-base font-bold text-ink">Antrean Request ({filteredRequests.length})</h2>
+            <SegmentedTabs
+              idPrefix={`${baseId}-status`}
+              ariaLabel="Filter status request"
+              activeId={statusFilter}
+              onChange={setStatusFilter}
+              tabs={[
+                { id: 'ALL', label: `Semua (${requests.length})` },
+                { id: 'PENDING', label: `Menunggu (${pendingCount})` },
+                { id: 'DONE', label: `Selesai (${requests.length - pendingCount})` }
+              ]}
+            />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={`${baseId}-ask-cls`} className="visually-hidden">
-              Pilih kelas untuk tanya request
-            </label>
-            <select
-              id={`${baseId}-ask-cls`}
-              value={askClassId}
-              disabled={classes.length === 0}
-              onChange={(e) => setAskClassId(Number(e.target.value))}
-              className="field-inline"
-            >
-              {classes.length === 0 ? (
-                <option value={0}>Belum ada kelas</option>
-              ) : (
-                classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.classRepName || 'Perwakilan'})
-                  </option>
-                ))
-              )}
-            </select>
-            <button
-              type="button"
-              disabled={classes.length === 0 || askClassId <= 0}
-              onClick={() => void handleGenerateAsk()}
-              className="btn-soft whitespace-nowrap"
-            >
-              Siapkan Pesan Tanya Request
-            </button>
-          </div>
-        </div>
 
-        {askMessage && (
-          <div className="dose-slip mt-4">
-            <pre className="whitespace-pre-wrap font-body text-xs leading-relaxed text-ink">
-              {askMessage.messageBody}
-            </pre>
-            <div className="dose-slip-divider" />
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={!askMessage.phoneWa.trim()}
-                title={!askMessage.phoneWa.trim() ? 'Nomor WhatsApp perwakilan kelas belum diisi di Master Data' : undefined}
-                onClick={async () => {
-                  setError('')
-                  try {
-                    await getAppAPI().OpenWhatsAppURL(askMessage.whatsAppUrl)
-                    setNotice(`Membuka WhatsApp Desktop untuk ${askMessage.recipientName}.`)
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Gagal membuka WhatsApp Desktop.')
-                  }
-                }}
-                className="btn-soft btn-sm whitespace-nowrap"
-              >
-                Buka WhatsApp Desktop
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  setError('')
-                  try {
-                    await navigator.clipboard.writeText(askMessage.messageBody)
-                    setNotice('Pesan tanya request disalin ke clipboard.')
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Gagal menyalin pesan ke clipboard.')
-                  }
-                }}
-                className="btn-secondary btn-sm whitespace-nowrap"
-              >
-                Salin Pesan
-              </button>
-              {!askMessage.phoneWa.trim() && (
-                <span className="text-xs text-muted">(Nomor WA perwakilan belum diisi di Master Data)</span>
-              )}
+          <div
+            id={`${baseId}-status-panel-${statusFilter}`}
+            role="tabpanel"
+            aria-labelledby={`${baseId}-status-tab-${statusFilter}`}
+          >
+            {filteredRequests.length === 0 ? (
+              <div className="space-y-3 p-8 text-center">
+                <p className="text-sm text-muted">
+                  {requests.length === 0
+                    ? 'Belum ada request siswa yang dicatat.'
+                    : 'Tidak ada request pada filter ini.'}
+                </p>
+                {requests.length === 0 && (
+                  <button type="button" onClick={openCreateModal} className="btn-secondary btn-sm">
+                    + Catat Request
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-rule">
+                {filteredRequests.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors duration-[var(--dur-micro)] hover:bg-paper"
+                  >
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-ink">{r.className}</span>
+                        <span className="text-xs text-muted">
+                          &middot; {r.requestType === 'SUBJECT_REQUEST' ? 'Request Mapel' : 'Ganti Jam'}
+                        </span>
+                        <StatusBadge
+                          label={
+                            r.status === 'PENDING' ? 'Menunggu' : r.status === 'APPROVED' ? 'Disetujui' : 'Ditolak'
+                          }
+                          tone={r.status === 'PENDING' ? 'warning' : r.status === 'APPROVED' ? 'success' : 'neutral'}
+                        />
+                      </div>
+                      <p className="text-xs text-ink">
+                        Pemohon: <span className="font-medium">{r.requesterName}</span> &middot; Usulan:{' '}
+                        <span className="mono-figure font-medium">
+                          {r.preferredDate} {r.preferredStartTime}-{r.preferredEndTime}
+                        </span>
+                        {r.requestedSubjectName ? ` · Mapel: ${r.requestedSubjectName}` : ''}
+                      </p>
+                      <p className="text-xs text-muted">Alasan: {r.reason || '-'}</p>
+                      {r.decisionNote && (
+                        <p className={`text-xs ${r.status === 'REJECTED' ? 'text-danger-ink' : 'text-ok-ink'}`}>
+                          Keputusan: {r.decisionNote}
+                        </p>
+                      )}
+                    </div>
+                    {r.status === 'PENDING' && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void openApprovePreview(r)}
+                          className="btn-soft btn-sm whitespace-nowrap"
+                        >
+                          Tinjau &amp; Setujui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openRejectModal(r)}
+                          className="btn-ghost-danger"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Create Request Modal */}
+      <Modal
+        open={createOpen}
+        onClose={closeCreateModal}
+        preventClose={submitting}
+        title="Catat Request Siswa Baru"
+        subtitle="Simpan usulan mapel atau ganti jam dari siswa untuk ditinjau dampaknya."
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-3.5">
+          {createError && (
+            <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
+              {createError}
             </div>
-          </div>
-        )}
-      </section>
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* Form Catat Request */}
-        <form onSubmit={(e) => void handleCreate(e)} className="surface-well h-fit space-y-3.5 p-5">
-          <h2 className="text-base font-bold text-ink">Catat Request Siswa Baru</h2>
+          )}
           <div>
             <label htmlFor={`${baseId}-req-cls`} className="mb-1 block text-xs font-medium text-muted">
               Kelas
@@ -423,7 +551,10 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
               id={`${baseId}-req-cls`}
               value={classGroupId}
               disabled={classes.length === 0}
-              onChange={(e) => setClassGroupId(Number(e.target.value))}
+              onChange={(e) => {
+                setClassGroupId(Number(e.target.value))
+                if (createError) setCreateError('')
+              }}
               className="field"
             >
               {classes.length === 0 ? (
@@ -446,50 +577,55 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
               type="text"
               required
               value={requesterName}
-              onChange={(e) => setRequesterName(e.target.value)}
+              onChange={(e) => {
+                setRequesterName(e.target.value)
+                if (createError) setCreateError('')
+              }}
               placeholder="Contoh: Nadia (Perwakilan UTBK-1)"
               className="field"
             />
           </div>
-          <div>
-            <label htmlFor={`${baseId}-req-type`} className="mb-1 block text-xs font-medium text-muted">
-              Jenis Request
-            </label>
-            <select
-              id={`${baseId}-req-type`}
-              value={requestType}
-              onChange={(e) => setRequestType(e.target.value as typeof requestType)}
-              className="field"
-            >
-              <option value="SUBJECT_REQUEST">Request Mapel</option>
-              <option value="RESCHEDULE">Minta Ganti Jam</option>
-            </select>
-          </div>
-          {requestType === 'SUBJECT_REQUEST' && (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
-              <label htmlFor={`${baseId}-req-sub`} className="mb-1 block text-xs font-medium text-muted">
-                Mapel yang Diminta
+              <label htmlFor={`${baseId}-req-type`} className="mb-1 block text-xs font-medium text-muted">
+                Jenis Request
               </label>
               <select
-                id={`${baseId}-req-sub`}
-                value={requestedSubjectId}
-                disabled={subjects.length === 0}
-                onChange={(e) => setRequestedSubjectId(Number(e.target.value))}
+                id={`${baseId}-req-type`}
+                value={requestType}
+                onChange={(e) => setRequestType(e.target.value as typeof requestType)}
                 className="field"
               >
-                {subjects.length === 0 ? (
-                  <option value={0}>Belum ada mapel</option>
-                ) : (
-                  subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} - {s.name}
-                    </option>
-                  ))
-                )}
+                <option value="SUBJECT_REQUEST">Request Mapel</option>
+                <option value="RESCHEDULE">Minta Ganti Jam</option>
               </select>
             </div>
-          )}
-          <div className="space-y-3">
+            {requestType === 'SUBJECT_REQUEST' && (
+              <div>
+                <label htmlFor={`${baseId}-req-sub`} className="mb-1 block text-xs font-medium text-muted">
+                  Mapel yang Diminta
+                </label>
+                <select
+                  id={`${baseId}-req-sub`}
+                  value={requestedSubjectId}
+                  disabled={subjects.length === 0}
+                  onChange={(e) => setRequestedSubjectId(Number(e.target.value))}
+                  className="field"
+                >
+                  {subjects.length === 0 ? (
+                    <option value={0}>Belum ada mapel</option>
+                  ) : (
+                    subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} - {s.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <div>
               <label htmlFor={`${baseId}-req-date`} className="mb-1 block text-xs font-medium text-muted">
                 Tanggal Usulan
@@ -498,35 +634,42 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
                 id={`${baseId}-req-date`}
                 type="date"
                 value={preferredDate}
-                onChange={(e) => setPreferredDate(e.target.value)}
+                onChange={(e) => {
+                  setPreferredDate(e.target.value)
+                  if (createError) setCreateError('')
+                }}
                 className="field mono-figure text-xs"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor={`${baseId}-req-start`} className="mb-1 block text-xs font-medium text-muted">
-                  Mulai
-                </label>
-                <input
-                  id={`${baseId}-req-start`}
-                  type="time"
-                  value={preferredStartTime}
-                  onChange={(e) => setPreferredStartTime(e.target.value)}
-                  className="field mono-figure text-xs"
-                />
-              </div>
-              <div>
-                <label htmlFor={`${baseId}-req-end`} className="mb-1 block text-xs font-medium text-muted">
-                  Selesai
-                </label>
-                <input
-                  id={`${baseId}-req-end`}
-                  type="time"
-                  value={preferredEndTime}
-                  onChange={(e) => setPreferredEndTime(e.target.value)}
-                  className="field mono-figure text-xs"
-                />
-              </div>
+            <div>
+              <label htmlFor={`${baseId}-req-start`} className="mb-1 block text-xs font-medium text-muted">
+                Mulai
+              </label>
+              <input
+                id={`${baseId}-req-start`}
+                type="time"
+                value={preferredStartTime}
+                onChange={(e) => {
+                  setPreferredStartTime(e.target.value)
+                  if (createError) setCreateError('')
+                }}
+                className="field mono-figure text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor={`${baseId}-req-end`} className="mb-1 block text-xs font-medium text-muted">
+                Selesai
+              </label>
+              <input
+                id={`${baseId}-req-end`}
+                type="time"
+                value={preferredEndTime}
+                onChange={(e) => {
+                  setPreferredEndTime(e.target.value)
+                  if (createError) setCreateError('')
+                }}
+                className="field mono-figure text-xs"
+              />
             </div>
           </div>
           <div>
@@ -542,83 +685,106 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
               className="field-textarea"
             />
           </div>
-          <button type="submit" disabled={submitting || classes.length === 0} className="btn-primary w-full">
-            {submitting ? 'Menyimpan Request…' : 'Simpan Request'}
-          </button>
+          <div className="flex justify-end gap-2 border-t border-rule pt-4">
+            <button type="button" disabled={submitting} onClick={closeCreateModal} className="btn-secondary">
+              Batal
+            </button>
+            <button type="submit" disabled={submitting || classes.length === 0} className="btn-primary">
+              {submitting ? 'Menyimpan…' : 'Simpan Request'}
+            </button>
+          </div>
         </form>
+      </Modal>
 
-        {/* Queue */}
-        <div className="lg:col-span-2">
-          {loading ? (
-            <TableSkeleton rows={4} />
-          ) : (
-            <section className="surface-panel">
-              <div className="border-b border-rule px-5 py-3.5">
-                <h2 className="text-base font-bold text-ink">Antrean Request Siswa ({requests.length})</h2>
-              </div>
-              {requests.length === 0 ? (
-                <div className="p-8 text-center text-sm text-muted">Belum ada request siswa yang dicatat.</div>
+      {/* Ask Request WA Modal */}
+      <Modal
+        open={askOpen}
+        onClose={closeAskModal}
+        title="Tanya Request ke Perwakilan Kelas"
+        subtitle="Pilih kelas untuk langsung menyiapkan pesan WhatsApp penjaringan request."
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-4">
+          {askError && (
+            <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
+              {askError}
+            </div>
+          )}
+          <div>
+            <label htmlFor={`${baseId}-ask-cls`} className="mb-1 block text-xs font-medium text-muted">
+              Pilih Kelas
+            </label>
+            <select
+              id={`${baseId}-ask-cls`}
+              value={askClassId}
+              disabled={classes.length === 0}
+              onChange={(e) => setAskClassId(Number(e.target.value))}
+              className="field"
+            >
+              {classes.length === 0 ? (
+                <option value={0}>Belum ada kelas</option>
               ) : (
-                <div className="divide-y divide-rule">
-                  {requests.map((r) => (
-                    <div
-                      key={r.id}
-                      className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors duration-[var(--dur-micro)] hover:bg-paper"
-                    >
-                      <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-ink">{r.className}</span>
-                          <StatusBadge
-                            label={r.requestType === 'SUBJECT_REQUEST' ? 'Request Mapel' : 'Ganti Jam'}
-                            tone="brand"
-                          />
-                          <StatusBadge
-                            label={
-                              r.status === 'PENDING' ? 'Menunggu' : r.status === 'APPROVED' ? 'Disetujui' : 'Ditolak'
-                            }
-                            tone={r.status === 'PENDING' ? 'warning' : r.status === 'APPROVED' ? 'success' : 'neutral'}
-                          />
-                        </div>
-                        <p className="text-xs text-ink">
-                          Pemohon: <span className="font-medium">{r.requesterName}</span> | Usulan:{' '}
-                          <span className="mono-figure font-medium">
-                            {r.preferredDate} {r.preferredStartTime}-{r.preferredEndTime}
-                          </span>
-                          {r.requestedSubjectName ? ` | Mapel: ${r.requestedSubjectName}` : ''}
-                        </p>
-                        <p className="text-xs text-muted">Alasan: {r.reason || '-'}</p>
-                        {r.decisionNote && (
-                          <p className={`text-xs ${r.status === 'REJECTED' ? 'text-danger-ink' : 'text-ok-ink'}`}>
-                            Keputusan: {r.decisionNote}
-                          </p>
-                        )}
-                      </div>
-                      {r.status === 'PENDING' && (
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void openApprovePreview(r)}
-                            className="btn-soft btn-sm whitespace-nowrap"
-                          >
-                            Tinjau Dampak &amp; Setujui
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openRejectModal(r)}
-                            className="btn-ghost-danger"
-                          >
-                            Tolak
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.classRepName || 'Perwakilan'})
+                  </option>
+                ))
               )}
-            </section>
+            </select>
+          </div>
+
+          {askLoading ? (
+            <p className="text-xs text-muted">Menyiapkan template pesan WhatsApp…</p>
+          ) : askMessage && (
+            <div className="space-y-3 rounded-input border border-rule bg-paper p-3.5">
+              <pre className="whitespace-pre-wrap font-body text-xs leading-relaxed text-ink">
+                {askMessage.messageBody}
+              </pre>
+              <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+                <button
+                  type="button"
+                  disabled={!askMessage.phoneWa.trim()}
+                  title={
+                    !askMessage.phoneWa.trim()
+                      ? 'Nomor WhatsApp perwakilan kelas belum diisi di Master Data'
+                      : undefined
+                  }
+                  onClick={async () => {
+                    setAskError('')
+                    try {
+                      await getAppAPI().OpenWhatsAppURL(askMessage.whatsAppUrl)
+                      setNotice(`Membuka WhatsApp Desktop untuk ${askMessage.recipientName}.`)
+                    } catch (err) {
+                      setAskError(err instanceof Error ? err.message : 'Gagal membuka WhatsApp Desktop.')
+                    }
+                  }}
+                  className="btn-soft btn-sm whitespace-nowrap"
+                >
+                  Buka WhatsApp Desktop
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setAskError('')
+                    try {
+                      await navigator.clipboard.writeText(askMessage.messageBody)
+                      setNotice('Pesan tanya request disalin ke clipboard.')
+                    } catch (err) {
+                      setAskError(err instanceof Error ? err.message : 'Gagal menyalin pesan ke clipboard.')
+                    }
+                  }}
+                  className="btn-secondary btn-sm whitespace-nowrap"
+                >
+                  Salin Pesan
+                </button>
+                {!askMessage.phoneWa.trim() && (
+                  <span className="text-xs text-muted">(Nomor WA perwakilan belum diisi)</span>
+                )}
+              </div>
+            </div>
           )}
         </div>
-      </div>
+      </Modal>
 
       {/* Approval Modal */}
       <Modal
@@ -639,7 +805,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
           </div>
         ) : previewError ? (
           <div className="space-y-4 text-sm">
-            <div className="rounded-input border border-danger-rule bg-danger-soft p-3.5 text-danger-ink">
+            <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3.5 text-danger-ink">
               <p className="font-semibold">Gagal Menganalisis Dampak Request</p>
               <p className="mt-1">{previewError}</p>
             </div>
@@ -662,7 +828,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
           preview && (
             <div className="space-y-4 text-sm">
               {approveError && (
-                <div className="rounded-input border border-danger-rule bg-danger-soft p-3.5 text-xs text-danger-ink">
+                <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3.5 text-xs text-danger-ink">
                   <p className="font-semibold">Tidak Dapat Menerapkan Request:</p>
                   <p className="mt-0.5">{approveError}</p>
                 </div>
@@ -684,7 +850,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
               </dl>
 
               {preview.warnings && preview.warnings.length > 0 && (
-                <div className="rounded-input border border-warn-rule bg-warn-soft p-3 text-xs text-warn-ink">
+                <div role="status" className="rounded-input border border-warn-rule bg-warn-soft p-3 text-xs text-warn-ink">
                   {preview.warnings.join('; ')}
                 </div>
               )}
@@ -740,7 +906,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
                   <label htmlFor={`${baseId}-app-tutor`} className="mb-1 block text-xs font-medium text-muted">
-                    Pilih Tentor (Prioritas Kontrak)
+                    Pilih Tentor {rankLoading ? '(Memeriksa slot…)' : '(Prioritas Kontrak)'}
                   </label>
                   <select
                     id={`${baseId}-app-tutor`}
@@ -752,10 +918,10 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
                     className="field"
                   >
                     <option value={0}>Pilih tentor…</option>
-                    {(preview.suggestedTutors || []).map((c) => (
+                    {tutorChoices.map((c) => (
                       <option key={c.tutorId} value={c.tutorId}>
                         [{c.employmentType === 'CONTRACT' ? 'Kontrak' : 'Freelance'}] {c.tutorName} (
-                        {c.available ? 'Aman' : 'Bentrok'})
+                        {c.available ? (c.onLeave ? 'Izin' : 'Aman') : 'Bentrok'})
                       </option>
                     ))}
                   </select>
@@ -826,7 +992,7 @@ export function RequestsPage({ defaultDate = '2026-12-20' }: RequestsPageProps) 
       >
         <div className="space-y-4 text-sm">
           {rejectError && (
-            <div className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
+            <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft p-3 text-xs text-danger-ink">
               {rejectError}
             </div>
           )}

@@ -3,6 +3,7 @@ import { getAppAPI } from '../api/client'
 import type { ScheduleSession, Tutor, TutorLeave } from '../types'
 import { Modal } from './Modal'
 import { StatusBadge } from './StatusBadge'
+import { ConfirmDialog } from './ConfirmDialog'
 
 type LeaveScope = 'ALL_DAY' | 'EXISTING_SESSION' | 'CUSTOM_TIME'
 
@@ -43,6 +44,7 @@ export function TutorLeaveModal({
   const [loadingList, setLoadingList] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<number>(0)
+  const [pendingDeleteLeave, setPendingDeleteLeave] = useState<TutorLeave | null>(null)
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
 
@@ -269,15 +271,18 @@ export function TutorLeaveModal({
     }
   }
 
-  const handleDelete = async (id: number) => {
-    setDeletingId(id)
+  const confirmDeleteLeave = async () => {
+    if (!pendingDeleteLeave) return
+    const target = pendingDeleteLeave
+    setDeletingId(target.id)
     setError('')
     setFeedback('')
     try {
-      await getAppAPI().DeleteTutorLeave(id)
-      if (editingId === id) {
+      await getAppAPI().DeleteTutorLeave(target.id)
+      if (editingId === target.id) {
         resetForm(defaultDate)
       }
+      setPendingDeleteLeave(null)
       setFeedback('Catatan izin tentor berhasil dihapus.')
       await loadLeaves(listMode)
       onChanged()
@@ -299,12 +304,12 @@ export function TutorLeaveModal({
     >
       <div className="space-y-5">
         {error && (
-          <div className="rounded-input border border-danger-rule bg-danger-soft px-3.5 py-2.5 text-xs text-danger-ink">
+          <div role="alert" className="rounded-input border border-danger-rule bg-danger-soft px-3.5 py-2.5 text-xs text-danger-ink">
             {error}
           </div>
         )}
         {feedback && (
-          <div className="rounded-input border border-ok-rule bg-ok-soft px-3.5 py-2.5 text-xs text-ok-ink">
+          <div role="status" aria-live="polite" className="rounded-input border border-ok-rule bg-ok-soft px-3.5 py-2.5 text-xs text-ok-ink">
             {feedback}
           </div>
         )}
@@ -551,7 +556,7 @@ export function TutorLeaveModal({
                     <button
                       type="button"
                       disabled={deletingId === lv.id}
-                      onClick={() => void handleDelete(lv.id)}
+                      onClick={() => setPendingDeleteLeave(lv)}
                       className="btn-ghost-danger"
                     >
                       {deletingId === lv.id ? 'Menghapus…' : 'Hapus'}
@@ -563,6 +568,20 @@ export function TutorLeaveModal({
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteLeave)}
+        title="Hapus Catatan Izin Tentor?"
+        description={
+          pendingDeleteLeave
+            ? `Catatan izin ${pendingDeleteLeave.tutorName} pada ${pendingDeleteLeave.date} (${pendingDeleteLeave.sessionLabel || 'Semua Sesi'}) akan dihapus.`
+            : ''
+        }
+        confirmLabel="Hapus Izin"
+        busy={deletingId !== 0}
+        onCancel={() => setPendingDeleteLeave(null)}
+        onConfirm={confirmDeleteLeave}
+      />
     </Modal>
   )
 }

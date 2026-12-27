@@ -173,3 +173,53 @@ func TestTutorLeaveCRUDAndAutoConflict(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedDemoDataAfterReset(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open memory sqlite failed: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.SeedDemoData(); err != nil {
+		t.Fatalf("first SeedDemoData failed: %v", err)
+	}
+	if err := store.ResetAllData(); err != nil {
+		t.Fatalf("ResetAllData failed: %v", err)
+	}
+	if err := store.SeedDemoData(); err != nil {
+		t.Fatalf("SeedDemoData after ResetAllData failed: %v", err)
+	}
+	if err := store.SeedDemoData(); err != nil {
+		t.Fatalf("re-seeding SeedDemoData directly failed: %v", err)
+	}
+
+	reqs, err := store.GetRequests()
+	if err != nil {
+		t.Fatalf("GetRequests failed: %v", err)
+	}
+	sessions, err := store.GetSessionsByMonth("2026-12")
+	if err != nil {
+		t.Fatalf("GetSessionsByMonth failed: %v", err)
+	}
+	sessionIDs := make(map[int64]bool, len(sessions))
+	for _, s := range sessions {
+		sessionIDs[s.ID] = true
+	}
+
+	var foundReschedule bool
+	for _, r := range reqs {
+		if r.RequestType == "RESCHEDULE" {
+			foundReschedule = true
+			if r.TargetSessionID == 0 {
+				t.Fatalf("expected non-zero TargetSessionID on seeded reschedule request")
+			}
+			if !sessionIDs[r.TargetSessionID] {
+				t.Fatalf("reschedule TargetSessionID %d does not match any 2026-12 session", r.TargetSessionID)
+			}
+		}
+	}
+	if !foundReschedule {
+		t.Fatalf("expected seeded RESCHEDULE request in GetRequests")
+	}
+}

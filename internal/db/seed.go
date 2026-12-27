@@ -35,6 +35,15 @@ func (s *Store) ResetAllData() error {
 			return err
 		}
 	}
+	var seqExists int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'`).Scan(&seqExists); err != nil {
+		return err
+	}
+	if seqExists > 0 {
+		if _, err := tx.Exec(`DELETE FROM sqlite_sequence`); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -214,12 +223,21 @@ func (s *Store) SeedDemoData() error {
 		{1, 2, 3, 1, "2026-12-24", "16:00", "17:30", "DRAFT", "PLANNED", "PM Try Out"},
 		{1, 4, 2, 1, "2026-12-26", "16:00", "17:30", "DRAFT", "PLANNED", "LBI Evaluasi"},
 	}
-	for _, x := range sessions {
-		if _, err := tx.Exec(`
+	var rescheduleTargetSessionID int64
+	for idx, x := range sessions {
+		res, err := tx.Exec(`
 			INSERT INTO schedule_sessions (class_group_id, subject_id, tutor_id, room_id, date, start_time, end_time, month_status, execution_status, notes)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, x.clsID, x.subID, x.tutorID, x.roomID, x.date, x.start, x.end, x.mStat, x.eStat, x.notes); err != nil {
+		`, x.clsID, x.subID, x.tutorID, x.roomID, x.date, x.start, x.end, x.mStat, x.eStat, x.notes)
+		if err != nil {
 			return err
+		}
+		if idx == 10 {
+			id, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			rescheduleTargetSessionID = id
 		}
 	}
 
@@ -228,8 +246,8 @@ func (s *Store) SeedDemoData() error {
 		INSERT INTO student_requests (class_group_id, requester_name, request_type, requested_subject_id, target_session_id, preferred_date, preferred_start_time, preferred_end_time, reason, status, decision_note, created_at)
 		VALUES
 		(1, 'Nadia (Perwakilan UTBK-1)', 'SUBJECT_REQUEST', 2, NULL, '2026-12-26', '14:00', '15:30', 'Minta tambahan pembahasan PM soal HOTS', 'PENDING', '', '2026-12-17 09:30'),
-		(2, 'Raka (Perwakilan UTBK-2)', 'RESCHEDULE', NULL, 11, '2026-12-18', '16:00', '17:30', 'Banyak siswa ada kegiatan sekolah sore ini', 'PENDING', '', '2026-12-17 10:15')
-	`); err != nil {
+		(2, 'Raka (Perwakilan UTBK-2)', 'RESCHEDULE', NULL, ?, '2026-12-18', '16:00', '17:30', 'Banyak siswa ada kegiatan sekolah sore ini', 'PENDING', '', '2026-12-17 10:15')
+	`, rescheduleTargetSessionID); err != nil {
 		return err
 	}
 
