@@ -49,14 +49,29 @@ jobs:
           npm --prefix frontend ci
           npm --prefix frontend run build
 
-      - name: Run Go Unit Tests
-        run: go test -v ./...
+      - name: Run Go Vet & Unit Tests
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -v -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Resolve Release Tag
         id: meta
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '${{ inputs.tag }}' }
           if ([string]::IsNullOrWhiteSpace($tag)) { $tag = 'v0.1.0' }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            Write-Error "Tag rilis '$tag' tidak sesuai format SemVer (vX.Y.Z)."
+            exit 1
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $mainGo = Get-Content -Path "main.go" -Raw
+            if ($mainGo -notmatch ('var\s+AppVersion\s*=\s*"' + [regex]::Escape($tag) + '"')) {
+              Write-Error "AppVersion di main.go tidak cocok dengan tag rilis '$tag'."
+              exit 1
+            }
+          }
           Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$tag"
 
       - name: Build Portable EXE & Package ZIP
@@ -87,6 +102,53 @@ jobs:
             "$h  $($_.Name)"
           }
           $lines | Set-Content -Path "dist-release\SHA256SUMS.txt" -Encoding UTF8
+
+      - name: Verify Release Artifacts
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipPath = "dist-release\sistem-pencatatan-$tag-windows-amd64-portable.zip"
+          if (-not (Test-Path -LiteralPath $zipPath)) {
+            throw "Artefak portable ZIP tidak ditemukan: $zipPath"
+          }
+          $zipItem = Get-Item -LiteralPath $zipPath
+          if ($zipItem.Length -le 1MB) {
+            throw "Ukuran portable ZIP terlalu kecil ($($zipItem.Length) bytes): $zipPath"
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipItem.FullName)
+          try {
+            $exeEntry = $archive.Entries | Where-Object { $_.Name -ieq 'sistem-pencatatan.exe' } | Select-Object -First 1
+            if ($null -eq $exeEntry -or $exeEntry.Length -le 0) {
+              throw "sistem-pencatatan.exe tidak ditemukan atau kosong di dalam $zipPath"
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+          $sumsPath = "dist-release\SHA256SUMS.txt"
+          if (-not (Test-Path -LiteralPath $sumsPath)) {
+            throw "File SHA256SUMS.txt tidak ditemukan."
+          }
+          $sumLines = Get-Content -LiteralPath $sumsPath | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          if ($sumLines.Count -eq 0) {
+            throw "File SHA256SUMS.txt kosong."
+          }
+          foreach ($line in $sumLines) {
+            if ($line -notmatch '^([0-9a-f]{64})\s+\*?(.+)$') {
+              throw "Format baris SHA256SUMS.txt tidak valid: $line"
+            }
+            $expectedHash = $matches[1]
+            $fileName = $matches[2].Trim()
+            $targetFile = Join-Path "dist-release" $fileName
+            if (-not (Test-Path -LiteralPath $targetFile)) {
+              throw "File di SHA256SUMS.txt tidak ditemukan: $targetFile"
+            }
+            $actualHash = (Get-FileHash -LiteralPath $targetFile -Algorithm SHA256).Hash.ToLower()
+            if ($actualHash -ne $expectedHash) {
+              throw "Checksum mismatch untuk ${fileName}: expected=$expectedHash actual=$actualHash"
+            }
+          }
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
