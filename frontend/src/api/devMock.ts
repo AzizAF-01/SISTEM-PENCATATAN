@@ -73,7 +73,8 @@ function createInitialStore(): DevMockStore {
         'Halo {nama_kelas}, berikut jadwal belajar tanggal {tanggal}:\n{daftar_sesi}\nMohon hadir tepat waktu.',
       waAskRequestTemplate:
         'Halo {nama_perwakilan} ({nama_kelas}), silakan kirimkan request mapel atau usulan jadwal untuk minggu depan.',
-      backupDir: 'C:\\Users\\Admin\\OneDrive\\Backup-Akademik'
+      backupDir: 'C:\\Users\\Admin\\OneDrive\\Backup-Akademik',
+      theme: 'dose'
     },
     subjects: [
       { id: 1, code: 'PK', name: 'Pengetahuan Kuantitatif' },

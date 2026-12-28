@@ -1119,7 +1119,7 @@ export function MasterDataPage({ defaultMonth = '2026-12' }: MasterDataPageProps
                       key={s.id}
                       className={`flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-input border px-2.5 py-1 text-xs ${
                         checked
-                          ? 'border-ok-rule bg-accent-soft text-ok-ink'
+                          ? 'border-accent-soft-rule bg-accent-soft text-accent-soft-ink'
                           : 'border-rule bg-surface text-ink'
                       }`}
                     >

@@ -76,7 +76,8 @@ func (s *Store) migrate() error {
 		wa_tutor_template TEXT NOT NULL,
 		wa_class_template TEXT NOT NULL,
 		wa_ask_request_template TEXT NOT NULL,
-		backup_dir TEXT NOT NULL DEFAULT ''
+		backup_dir TEXT NOT NULL DEFAULT '',
+		theme TEXT NOT NULL DEFAULT 'dose'
 	);
 
 	CREATE TABLE IF NOT EXISTS subjects (
@@ -231,6 +232,10 @@ func (s *Store) migrate() error {
 		return err
 	}
 
+	if err := s.ensureColumn("app_settings", "theme", "TEXT NOT NULL DEFAULT 'dose'"); err != nil {
+		return err
+	}
+
 	defaultTutorTpl := "Yth. {nama_tentor},\nBerikut jadwal mengajar Anda untuk {tanggal}:\n\n{daftar_sesi}\n\nMohon konfirmasi apabila ada kendala. Terima kasih."
 	defaultClassTpl := "Halo teman-teman kelas {nama_kelas},\nBerikut jadwal belajar untuk {tanggal}:\n\n{daftar_sesi}\n\nJika ada request mapel atau usulan ganti jam untuk pertemuan berikutnya, silakan kabari admin."
 	defaultAskTpl := "Halo {nama_perwakilan} (Kelas {nama_kelas}),\nUntuk jadwal belajar minggu depan, apakah teman-teman ada request pendalaman mapel tertentu atau usulan ganti jam?\nSilakan balas pesan ini dengan format:\n- Jenis: Request Mapel / Ganti Jam\n- Mapel / Jam yang diinginkan:\n- Alasan singkat:"
@@ -238,10 +243,49 @@ func (s *Store) migrate() error {
 	_, err := s.DB.Exec(`
 		INSERT OR IGNORE INTO app_settings (
 			id, travel_buffer_minutes, default_weekly_target, default_contract_min_sessions,
-			wa_tutor_template, wa_class_template, wa_ask_request_template, backup_dir
-		) VALUES (1, 30, 3, 24, ?, ?, ?, '')
+			wa_tutor_template, wa_class_template, wa_ask_request_template, backup_dir, theme
+		) VALUES (1, 30, 3, 24, ?, ?, ?, '', 'dose')
 	`, defaultTutorTpl, defaultClassTpl, defaultAskTpl)
 	return err
+}
+
+func (s *Store) ensureColumn(table, column, definition string) error {
+	rows, err := s.DB.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var (
+		cid       int
+		name      string
+		colType   string
+		notNull   int
+		dfltValue sql.NullString
+		pk        int
+	)
+	for rows.Next() {
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition))
+	return err
+}
+
+func normalizeTheme(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case "dose", "coral", "cobalt", "console", "dusk":
+		return strings.ToLower(strings.TrimSpace(theme))
+	default:
+		return "dose"
+	}
 }
 
 // LogAudit inserts a local audit trail entry.
@@ -277,7 +321,7 @@ func (s *Store) GetSettings() (models.AppSettings, error) {
 	var cfg models.AppSettings
 	err := s.DB.QueryRow(`
 		SELECT travel_buffer_minutes, default_weekly_target, default_contract_min_sessions,
-		       wa_tutor_template, wa_class_template, wa_ask_request_template, backup_dir
+		       wa_tutor_template, wa_class_template, wa_ask_request_template, backup_dir, theme
 		FROM app_settings WHERE id = 1
 	`).Scan(
 		&cfg.TravelBufferMinutes,
@@ -287,9 +331,13 @@ func (s *Store) GetSettings() (models.AppSettings, error) {
 		&cfg.WaClassTemplate,
 		&cfg.WaAskRequestTemplate,
 		&cfg.BackupDir,
+		&cfg.Theme,
 	)
-	if err == nil && cfg.TravelBufferMinutes < scheduler.MinTravelBufferMinutes {
-		cfg.TravelBufferMinutes = scheduler.MinTravelBufferMinutes
+	if err == nil {
+		if cfg.TravelBufferMinutes < scheduler.MinTravelBufferMinutes {
+			cfg.TravelBufferMinutes = scheduler.MinTravelBufferMinutes
+		}
+		cfg.Theme = normalizeTheme(cfg.Theme)
 	}
 	return cfg, err
 }
@@ -305,15 +353,16 @@ func (s *Store) SaveSettings(cfg models.AppSettings) error {
 	if cfg.DefaultContractMinSessions < 0 {
 		cfg.DefaultContractMinSessions = 0
 	}
+	cfg.Theme = normalizeTheme(cfg.Theme)
 	_, err := s.DB.Exec(`
 		UPDATE app_settings
 		SET travel_buffer_minutes = ?, default_weekly_target = ?, default_contract_min_sessions = ?,
-		    wa_tutor_template = ?, wa_class_template = ?, wa_ask_request_template = ?, backup_dir = ?
+		    wa_tutor_template = ?, wa_class_template = ?, wa_ask_request_template = ?, backup_dir = ?, theme = ?
 		WHERE id = 1
 	`, cfg.TravelBufferMinutes, cfg.DefaultWeeklyTarget, cfg.DefaultContractMinSessions,
-		cfg.WaTutorTemplate, cfg.WaClassTemplate, cfg.WaAskRequestTemplate, cfg.BackupDir)
+		cfg.WaTutorTemplate, cfg.WaClassTemplate, cfg.WaAskRequestTemplate, cfg.BackupDir, cfg.Theme)
 	if err == nil {
-		s.LogAudit("SETTINGS", 1, "UPDATE", fmt.Sprintf("Buffer Kebumen=%d menit, Target mingguan=%dx", cfg.TravelBufferMinutes, cfg.DefaultWeeklyTarget))
+		s.LogAudit("SETTINGS", 1, "UPDATE", fmt.Sprintf("Buffer Kebumen=%d menit, Target mingguan=%dx, Tema=%s", cfg.TravelBufferMinutes, cfg.DefaultWeeklyTarget, cfg.Theme))
 	}
 	return err
 }

@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 
 	"sistem-pencatatan/internal/models"
@@ -221,5 +223,127 @@ func TestSeedDemoDataAfterReset(t *testing.T) {
 	}
 	if !foundReschedule {
 		t.Fatalf("expected seeded RESCHEDULE request in GetRequests")
+	}
+}
+
+func TestSettingsThemePersistenceAndMigration(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open memory sqlite failed: %v", err)
+	}
+	defer store.Close()
+
+	cfg, err := store.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings failed: %v", err)
+	}
+	if cfg.Theme != "dose" {
+		t.Fatalf("expected default theme 'dose', got %q", cfg.Theme)
+	}
+
+	for _, th := range []string{"console", "dusk"} {
+		cfg.Theme = th
+		if err := store.SaveSettings(cfg); err != nil {
+			t.Fatalf("SaveSettings(%q) failed: %v", th, err)
+		}
+		got, err := store.GetSettings()
+		if err != nil {
+			t.Fatalf("GetSettings after save(%q) failed: %v", th, err)
+		}
+		if got.Theme != th {
+			t.Fatalf("expected theme %q, got %q", th, got.Theme)
+		}
+	}
+
+	// Chosen theme must survive ResetAllData and SeedDemoData
+	if err := store.ResetAllData(); err != nil {
+		t.Fatalf("ResetAllData failed: %v", err)
+	}
+	got, err := store.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings after ResetAllData failed: %v", err)
+	}
+	if got.Theme != "dusk" {
+		t.Fatalf("expected theme 'dusk' preserved across ResetAllData, got %q", got.Theme)
+	}
+	if err := store.SeedDemoData(); err != nil {
+		t.Fatalf("SeedDemoData failed: %v", err)
+	}
+	got, err = store.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings after SeedDemoData failed: %v", err)
+	}
+	if got.Theme != "dusk" {
+		t.Fatalf("expected theme 'dusk' preserved across SeedDemoData, got %q", got.Theme)
+	}
+
+	// Invalid themes normalize to 'dose'
+	for _, invalid := range []string{"", "unknown-theme"} {
+		cfg.Theme = invalid
+		if err := store.SaveSettings(cfg); err != nil {
+			t.Fatalf("SaveSettings(%q) failed: %v", invalid, err)
+		}
+		got, err = store.GetSettings()
+		if err != nil {
+			t.Fatalf("GetSettings after invalid save failed: %v", err)
+		}
+		if got.Theme != "dose" {
+			t.Fatalf("expected invalid theme %q to normalize to 'dose', got %q", invalid, got.Theme)
+		}
+	}
+
+	// Backward-compatible migration from legacy app_settings schema without theme column
+	legacyPath := filepath.Join(t.TempDir(), "legacy.db")
+	legacyDB, err := sql.Open("sqlite", legacyPath)
+	if err != nil {
+		t.Fatalf("open legacy sqlite failed: %v", err)
+	}
+	_, err = legacyDB.Exec(`
+		CREATE TABLE app_settings (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			travel_buffer_minutes INTEGER NOT NULL DEFAULT 30,
+			default_weekly_target INTEGER NOT NULL DEFAULT 3,
+			default_contract_min_sessions INTEGER NOT NULL DEFAULT 24,
+			wa_tutor_template TEXT NOT NULL,
+			wa_class_template TEXT NOT NULL,
+			wa_ask_request_template TEXT NOT NULL,
+			backup_dir TEXT NOT NULL DEFAULT ''
+		);
+		INSERT INTO app_settings (
+			id, travel_buffer_minutes, default_weekly_target, default_contract_min_sessions,
+			wa_tutor_template, wa_class_template, wa_ask_request_template, backup_dir
+		) VALUES (1, 45, 3, 24, 't', 'c', 'a', 'C:\backup');
+	`)
+	if err != nil {
+		_ = legacyDB.Close()
+		t.Fatalf("seed legacy schema failed: %v", err)
+	}
+	if err := legacyDB.Close(); err != nil {
+		t.Fatalf("close legacy db failed: %v", err)
+	}
+
+	migrated, err := Open(legacyPath)
+	if err != nil {
+		t.Fatalf("reopen legacy db via db.Open failed: %v", err)
+	}
+	defer migrated.Close()
+
+	mCfg, err := migrated.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings on migrated legacy db failed: %v", err)
+	}
+	if mCfg.Theme != "dose" || mCfg.TravelBufferMinutes != 45 || mCfg.BackupDir != `C:\backup` {
+		t.Fatalf("unexpected migrated settings: %+v", mCfg)
+	}
+	mCfg.Theme = "coral"
+	if err := migrated.SaveSettings(mCfg); err != nil {
+		t.Fatalf("SaveSettings('coral') on migrated db failed: %v", err)
+	}
+	mCfg2, err := migrated.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings reload on migrated db failed: %v", err)
+	}
+	if mCfg2.Theme != "coral" {
+		t.Fatalf("expected migrated db theme 'coral', got %q", mCfg2.Theme)
 	}
 }

@@ -8,7 +8,7 @@ const toneClasses: Record<StatusBadgeProps['tone'], string> = {
   success: 'border-ok-rule bg-ok-soft text-ok-ink',
   warning: 'border-warn-rule bg-warn-soft text-warn-ink',
   danger: 'border-danger-rule bg-danger-soft text-danger-ink',
-  brand: 'border-ok-rule bg-accent-soft text-ok-ink'
+  brand: 'border-accent-soft-rule bg-accent-soft text-accent-soft-ink'
 }
 
 export function StatusBadge({ label, tone }: StatusBadgeProps) {

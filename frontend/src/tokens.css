@@ -63,8 +63,15 @@
   --color-accent: oklch(43.5% 0.118 160);
   --color-accent-deep: oklch(36.5% 0.105 162);
   --color-accent-soft: oklch(90.5% 0.062 160);
+  --color-accent-soft-ink: var(--color-ok-ink);
+  --color-accent-soft-rule: var(--color-ok-rule);
   --color-accent-ink: oklch(99% 0.006 160);
   --color-focus: oklch(43% 0.13 160);
+  --color-ghost-ink: var(--color-accent-deep);
+
+  --btn-primary-bg: linear-gradient(180deg, var(--color-accent), var(--color-accent-deep));
+  --btn-primary-bg-hover: var(--color-accent-deep);
+  --btn-primary-border: 0;
 
   /* Semantic status tokens harmonized with Dose */
   --color-success: oklch(43.5% 0.118 160);
@@ -84,8 +91,12 @@
   --color-danger-soft: oklch(94.5% 0.032 30);
   --color-danger-rule: oklch(78% 0.076 28);
   --color-danger-ink: oklch(32% 0.105 26);
+  --color-danger-solid: var(--color-danger);
+  --color-danger-solid-hover: var(--color-danger-ink);
+  --color-danger-solid-ink: oklch(99% 0.006 30);
 
   --color-scrim: oklch(21% 0.025 170 / 0.44);
+  --shadow-tab-active: 0 1px 2px oklch(25% 0.03 165 / 0.08);
 
   --p-mon: oklch(85% 0.052 22);
   --p-tue: oklch(87.5% 0.058 64);
@@ -116,4 +127,288 @@
 
   --tracking-display: -0.025em;
   --display-weight: 700;
+}
+
+/* Coral: warm grey felt & cotton stationery, General Sans + Geist Mono */
+[data-theme="coral"] {
+  color-scheme: light;
+
+  --color-paper: oklch(96.5% 0.007 60);
+  --color-paper-2: oklch(93.8% 0.008 58);
+  --color-paper-3: oklch(90.6% 0.010 56);
+  --color-surface: oklch(98.8% 0.0045 80);
+  --color-print-paper: oklch(99.5% 0.003 80);
+
+  --color-ink: oklch(21% 0.012 38);
+  --color-ink-2: oklch(30% 0.013 40);
+  --color-muted: oklch(43% 0.013 45);
+  --color-rule: oklch(86.5% 0.009 55);
+  --color-rule-strong: oklch(77% 0.011 55);
+
+  --color-accent: oklch(50% 0.165 29);
+  --color-accent-deep: oklch(43% 0.155 28);
+  --color-accent-soft: oklch(93% 0.032 32);
+  --color-accent-soft-ink: oklch(30% 0.115 29);
+  --color-accent-soft-rule: oklch(79% 0.075 30);
+  --color-accent-ink: oklch(99% 0.005 70);
+  --color-focus: oklch(50% 0.165 29);
+  --color-ghost-ink: oklch(43% 0.155 28);
+
+  --btn-primary-bg: var(--color-accent);
+  --btn-primary-bg-hover: var(--color-accent-deep);
+  --btn-primary-border: 0;
+
+  --color-success: oklch(42% 0.105 156);
+  --color-error: oklch(47% 0.145 25);
+
+  --color-ok: oklch(42% 0.105 156);
+  --color-ok-soft: oklch(93.8% 0.032 156);
+  --color-ok-rule: oklch(79% 0.062 156);
+  --color-ok-ink: oklch(27% 0.072 158);
+
+  --color-warn: oklch(48% 0.115 68);
+  --color-warn-soft: oklch(94.5% 0.036 78);
+  --color-warn-rule: oklch(79% 0.068 74);
+  --color-warn-ink: oklch(32% 0.088 66);
+
+  --color-danger: oklch(47% 0.145 25);
+  --color-danger-soft: oklch(94.2% 0.032 28);
+  --color-danger-rule: oklch(78% 0.078 26);
+  --color-danger-ink: oklch(31% 0.112 24);
+  --color-danger-solid: oklch(47% 0.145 25);
+  --color-danger-solid-hover: oklch(39% 0.135 24);
+  --color-danger-solid-ink: oklch(99% 0.005 30);
+
+  --color-scrim: oklch(20% 0.012 38 / 0.44);
+  --shadow-tab-active: 0 1px 2px oklch(24% 0.02 45 / 0.08);
+
+  --font-display: "General Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "General Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "Geist Mono", ui-monospace, monospace;
+
+  --radius-card: 8px;
+  --radius-input: 6px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 1px 2px oklch(20% 0.01 35 / 0.06);
+  --shadow-lift: 0 2px 6px oklch(24% 0.02 42 / 0.09), 0 18px 36px -18px oklch(26% 0.025 45 / 0.28);
+  --shadow-btn-primary: inset 0 1px 0 oklch(100% 0.004 80 / 0.2), 0 1px 2px oklch(24% 0.02 35 / 0.2);
+  --shadow-btn-secondary: inset 0 1px 0 oklch(100% 0.004 80 / 0.9), 0 1px 2px oklch(24% 0.02 45 / 0.1);
+  --shadow-btn-danger: inset 0 1px 0 oklch(99% 0.01 30 / 0.18), 0 1px 2px oklch(28% 0.05 26 / 0.25);
+
+  --tracking-display: -0.03em;
+  --display-weight: 600;
+}
+
+/* Cobalt: cool near-white paper, keycap controls, Familjen Grotesk + IBM Plex Sans + JetBrains Mono */
+[data-theme="cobalt"] {
+  color-scheme: light;
+
+  --color-paper: oklch(97.2% 0.006 250);
+  --color-paper-2: oklch(94.8% 0.009 252);
+  --color-paper-3: oklch(91.8% 0.012 252);
+  --color-surface: oklch(99.3% 0.003 250);
+  --color-print-paper: oklch(99.5% 0.003 250);
+
+  --color-ink: oklch(21% 0.028 262);
+  --color-ink-2: oklch(34% 0.022 260);
+  --color-muted: oklch(44% 0.018 258);
+  --color-rule: oklch(88.5% 0.009 252);
+  --color-rule-strong: oklch(78% 0.013 254);
+
+  --color-accent: oklch(48% 0.19 258);
+  --color-accent-deep: oklch(40% 0.19 262);
+  --color-accent-soft: oklch(93.5% 0.032 256);
+  --color-accent-soft-ink: oklch(30% 0.13 260);
+  --color-accent-soft-rule: oklch(79% 0.072 256);
+  --color-accent-ink: oklch(99% 0.004 250);
+  --color-focus: oklch(48% 0.19 258);
+  --color-ghost-ink: oklch(40% 0.185 260);
+
+  --btn-primary-bg: var(--color-accent);
+  --btn-primary-bg-hover: var(--color-accent-deep);
+  --btn-primary-border: 0;
+
+  --color-success: oklch(41% 0.115 158);
+  --color-error: oklch(46% 0.155 24);
+
+  --color-ok: oklch(41% 0.115 158);
+  --color-ok-soft: oklch(93.8% 0.036 158);
+  --color-ok-rule: oklch(78% 0.068 158);
+  --color-ok-ink: oklch(26% 0.075 160);
+
+  --color-warn: oklch(48% 0.118 70);
+  --color-warn-soft: oklch(94.8% 0.038 80);
+  --color-warn-rule: oklch(79% 0.072 74);
+  --color-warn-ink: oklch(31% 0.088 66);
+
+  --color-danger: oklch(46% 0.155 24);
+  --color-danger-soft: oklch(94.4% 0.032 24);
+  --color-danger-rule: oklch(78% 0.08 24);
+  --color-danger-ink: oklch(31% 0.118 22);
+  --color-danger-solid: oklch(46% 0.155 24);
+  --color-danger-solid-hover: oklch(38% 0.145 22);
+  --color-danger-solid-ink: oklch(99% 0.004 25);
+
+  --color-scrim: oklch(21% 0.028 262 / 0.44);
+  --shadow-tab-active: 0 1px 2px oklch(21% 0.028 262 / 0.1);
+
+  --font-display: "Familjen Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-card: 8px;
+  --radius-input: 6px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 1px 2px oklch(21% 0.028 262 / 0.06);
+  --shadow-lift: 0 2px 6px oklch(21% 0.028 262 / 0.1), 0 22px 44px -20px oklch(24% 0.04 260 / 0.34);
+  --shadow-btn-primary: 0 2px 0 oklch(36% 0.16 262), inset 0 1px 0 oklch(100% 0 0 / 0.22);
+  --shadow-btn-secondary: 0 2px 0 oklch(80% 0.016 254), inset 0 1px 0 oklch(100% 0 0 / 0.9);
+  --shadow-btn-danger: 0 2px 0 oklch(34% 0.12 22), inset 0 1px 0 oklch(100% 0 0 / 0.18);
+
+  --tracking-display: -0.028em;
+  --display-weight: 600;
+}
+
+/* Console (dark): graphite instrument panels, amber signal, Host Grotesk + Atkinson Hyperlegible Mono */
+[data-theme="console"] {
+  color-scheme: dark;
+
+  --color-paper: oklch(15.5% 0.008 250);
+  --color-paper-2: oklch(22% 0.009 250);
+  --color-paper-3: oklch(26.5% 0.01 250);
+  --color-surface: oklch(18.5% 0.009 250);
+  --color-print-paper: oklch(99.5% 0.003 88);
+
+  --color-ink: oklch(95% 0.005 250);
+  --color-ink-2: oklch(84% 0.008 250);
+  --color-muted: oklch(72% 0.01 250);
+  --color-rule: oklch(31% 0.01 250);
+  --color-rule-strong: oklch(42% 0.012 250);
+
+  --color-accent: oklch(82% 0.15 80);
+  --color-accent-deep: oklch(76% 0.145 78);
+  --color-accent-soft: oklch(29% 0.05 80);
+  --color-accent-soft-ink: oklch(90% 0.10 82);
+  --color-accent-soft-rule: oklch(48% 0.085 80);
+  --color-accent-ink: oklch(17% 0.035 75);
+  --color-focus: oklch(82% 0.15 80);
+  --color-ghost-ink: oklch(84% 0.13 80);
+
+  --btn-primary-bg: var(--color-accent);
+  --btn-primary-bg-hover: oklch(87% 0.135 82);
+  --btn-primary-border: 0;
+
+  --color-success: oklch(76% 0.14 150);
+  --color-error: oklch(72% 0.16 25);
+
+  --color-ok: oklch(76% 0.14 150);
+  --color-ok-soft: oklch(24.5% 0.04 150);
+  --color-ok-rule: oklch(44% 0.08 150);
+  --color-ok-ink: oklch(86% 0.10 150);
+
+  --color-warn: oklch(82% 0.14 80);
+  --color-warn-soft: oklch(26% 0.045 80);
+  --color-warn-rule: oklch(48% 0.085 80);
+  --color-warn-ink: oklch(89% 0.09 82);
+
+  --color-danger: oklch(72% 0.16 25);
+  --color-danger-soft: oklch(25% 0.05 25);
+  --color-danger-rule: oklch(47% 0.095 25);
+  --color-danger-ink: oklch(86% 0.09 25);
+  --color-danger-solid: oklch(54% 0.175 25);
+  --color-danger-solid-hover: oklch(47% 0.165 25);
+  --color-danger-solid-ink: oklch(98% 0.008 25);
+
+  --color-scrim: oklch(8% 0.008 250 / 0.68);
+  --shadow-tab-active: 0 0 0 1px oklch(42% 0.012 250);
+
+  --font-display: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+
+  --radius-card: 10px;
+  --radius-input: 6px;
+  --radius-pill: 6px;
+
+  --shadow-card: none;
+  --shadow-lift: 0 0 0 1px oklch(42% 0.012 250), 0 24px 48px -20px oklch(4% 0.008 250 / 0.72);
+  --shadow-btn-primary: none;
+  --shadow-btn-secondary: none;
+  --shadow-btn-danger: none;
+
+  --tracking-display: -0.03em;
+  --display-weight: 500;
+}
+
+/* Dusk (dark): evening slate, periwinkle + apricot accents, Wix Madefor Display + Wix Madefor Text */
+[data-theme="dusk"] {
+  color-scheme: dark;
+
+  --color-paper: oklch(16.5% 0.014 268);
+  --color-paper-2: oklch(23% 0.017 268);
+  --color-paper-3: oklch(27.5% 0.018 268);
+  --color-surface: oklch(19.5% 0.016 268);
+  --color-print-paper: oklch(99.5% 0.003 75);
+
+  --color-ink: oklch(96% 0.006 75);
+  --color-ink-2: oklch(86% 0.010 262);
+  --color-muted: oklch(73% 0.016 262);
+  --color-rule: oklch(31% 0.016 266);
+  --color-rule-strong: oklch(42% 0.02 266);
+
+  --color-accent: oklch(77% 0.10 274);
+  --color-accent-deep: oklch(83% 0.088 274);
+  --color-accent-soft: oklch(29% 0.048 274);
+  --color-accent-soft-ink: oklch(89% 0.068 274);
+  --color-accent-soft-rule: oklch(49% 0.08 274);
+  --color-accent-ink: oklch(18% 0.035 274);
+  --color-focus: oklch(80% 0.10 274);
+  --color-ghost-ink: oklch(82% 0.088 274);
+
+  --btn-primary-bg: var(--color-accent);
+  --btn-primary-bg-hover: var(--color-accent-deep);
+  --btn-primary-border: 0;
+
+  --color-success: oklch(78% 0.095 162);
+  --color-error: oklch(74% 0.135 22);
+
+  --color-ok: oklch(78% 0.095 162);
+  --color-ok-soft: oklch(25.5% 0.038 162);
+  --color-ok-rule: oklch(46% 0.068 162);
+  --color-ok-ink: oklch(88% 0.072 162);
+
+  --color-warn: oklch(83% 0.095 62);
+  --color-warn-soft: oklch(27% 0.042 62);
+  --color-warn-rule: oklch(50% 0.078 62);
+  --color-warn-ink: oklch(90% 0.072 66);
+
+  --color-danger: oklch(74% 0.135 22);
+  --color-danger-soft: oklch(26% 0.048 22);
+  --color-danger-rule: oklch(48% 0.088 22);
+  --color-danger-ink: oklch(88% 0.078 24);
+  --color-danger-solid: oklch(53% 0.165 24);
+  --color-danger-solid-hover: oklch(46% 0.155 24);
+  --color-danger-solid-ink: oklch(98% 0.008 25);
+
+  --color-scrim: oklch(9% 0.02 268 / 0.68);
+  --shadow-tab-active: inset 0 1px 0 oklch(100% 0 0 / 0.12), 0 1px 2px oklch(8% 0.02 268 / 0.4);
+
+  --font-display: "Wix Madefor Display", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Wix Madefor Text", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "Wix Madefor Text", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 16px;
+  --radius-input: 10px;
+  --radius-pill: 999px;
+
+  --shadow-card: inset 0 1px 0 oklch(100% 0 0 / 0.06), 0 20px 40px -24px oklch(8% 0.02 268 / 0.65);
+  --shadow-lift: inset 0 1px 0 oklch(100% 0 0 / 0.1), 0 32px 64px -24px oklch(6% 0.022 268 / 0.8);
+  --shadow-btn-primary: inset 0 1px 0 oklch(100% 0 0 / 0.32);
+  --shadow-btn-secondary: inset 0 1px 0 oklch(100% 0 0 / 0.08);
+  --shadow-btn-danger: inset 0 1px 0 oklch(100% 0 0 / 0.22);
+
+  --tracking-display: -0.022em;
+  --display-weight: 500;
 }

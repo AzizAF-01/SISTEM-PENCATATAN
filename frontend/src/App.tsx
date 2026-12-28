@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getAppAPI } from './api/client'
+import { applyTheme, normalizeThemeId } from './themes'
 import type { AppUpdateInfo } from './types'
 import { DashboardPage } from './pages/DashboardPage'
 import { MonthlySchedulePage } from './pages/MonthlySchedulePage'
@@ -64,6 +65,14 @@ export function App() {
       .GetAppVersion()
       .then((ver) => {
         if (active && ver) setAppVersion(ver)
+      })
+      .catch(() => {})
+    void api
+      .GetSettings()
+      .then((settings) => {
+        if (active && settings?.theme) {
+          applyTheme(normalizeThemeId(settings.theme))
+        }
       })
       .catch(() => {})
     void api
@@ -173,7 +182,7 @@ export function App() {
                       aria-current={active ? 'page' : undefined}
                       className={`flex min-h-[36px] w-full items-center justify-between gap-2 whitespace-nowrap rounded-input px-3 py-2 text-left text-sm font-medium transition-colors duration-[var(--dur-micro)] ease-[var(--ease-out)] active:translate-y-[1px] ${
                         active
-                          ? 'bg-accent-soft text-ok-ink'
+                          ? 'bg-accent-soft text-accent-soft-ink'
                           : 'text-ink-2 hover:bg-paper-2 hover:text-ink'
                       }`}
                     >

@@ -6,6 +6,7 @@ export interface AppSettings {
   waClassTemplate: string
   waAskRequestTemplate: string
   backupDir: string
+  theme?: string
 }
 
 export interface Subject {

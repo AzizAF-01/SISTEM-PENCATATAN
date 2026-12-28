@@ -8,6 +8,17 @@
       content="Aplikasi desktop offline-first untuk penyusunan jadwal akademik bulanan, eksekusi harian, pencegahan bentrok Cabang Kebumen, dan share jadwal WhatsApp."
     />
     <title>Sistem Pencatatan &amp; Penjadwalan Akademik Cabang</title>
+    <script>
+      (function () {
+        var valid = { dose: 1, coral: 1, cobalt: 1, console: 1, dusk: 1 }
+        var theme = 'dose'
+        try {
+          var saved = (window.localStorage.getItem('spa-theme') || '').trim().toLowerCase()
+          if (valid[saved]) theme = saved
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme
+      })()
+    </script>
   </head>
   <body class="antialiased">
     <div id="root"></div>

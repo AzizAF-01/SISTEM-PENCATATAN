@@ -73,13 +73,14 @@
   }
 
   .btn-primary {
-    background: linear-gradient(180deg, var(--color-accent), var(--color-accent-deep));
+    background: var(--btn-primary-bg);
     color: var(--color-accent-ink);
+    border: var(--btn-primary-border, 0);
     box-shadow: var(--shadow-btn-primary);
   }
 
   .btn-primary:hover:not(:disabled) {
-    background: var(--color-accent-deep);
+    background: var(--btn-primary-bg-hover);
   }
 
   .btn-secondary {
@@ -96,8 +97,8 @@
 
   .btn-soft {
     background-color: var(--color-accent-soft);
-    color: var(--color-ok-ink);
-    border: var(--rule-hair) solid var(--color-ok-rule);
+    color: var(--color-accent-soft-ink);
+    border: var(--rule-hair) solid var(--color-accent-soft-rule);
     box-shadow: none;
   }
 
@@ -126,8 +127,8 @@
     padding-block: var(--space-xs);
     border: 0;
     border-radius: var(--radius-input);
-    background-color: var(--color-danger);
-    color: var(--color-accent-ink);
+    background-color: var(--color-danger-solid);
+    color: var(--color-danger-solid-ink);
     box-shadow: var(--shadow-btn-danger);
     font-family: var(--font-body);
     font-size: var(--text-sm);
@@ -141,7 +142,7 @@
   }
 
   .confirm-danger:hover:not(:disabled) {
-    background-color: var(--color-danger-ink);
+    background-color: var(--color-danger-solid-hover);
   }
 
   .confirm-danger:active:not(:disabled) {
@@ -158,7 +159,7 @@
     padding-inline: var(--space-sm);
     padding-block: var(--space-2xs);
     background-color: transparent;
-    color: var(--color-accent-deep);
+    color: var(--color-ghost-ink);
   }
 
   .btn-ghost:hover:not(:disabled) {
@@ -344,7 +345,7 @@
   .segmented-tab-active {
     background-color: var(--color-surface);
     color: var(--color-ink);
-    box-shadow: 0 1px 2px oklch(25% 0.03 165 / 0.08);
+    box-shadow: var(--shadow-tab-active);
   }
 
   .progress-track {
@@ -386,6 +387,31 @@
 }
 
 @media print {
+  :root,
+  [data-theme] {
+    color-scheme: light;
+    --color-paper: oklch(99.5% 0.003 88);
+    --color-paper-2: oklch(96.5% 0.005 88);
+    --color-paper-3: oklch(93% 0.008 88);
+    --color-surface: oklch(100% 0 0);
+    --color-ink: oklch(18% 0.01 88);
+    --color-ink-2: oklch(30% 0.01 88);
+    --color-muted: oklch(45% 0.01 88);
+    --color-rule: oklch(84% 0.01 88);
+    --color-rule-strong: oklch(72% 0.012 88);
+    --color-ok: oklch(40% 0.11 160);
+    --color-ok-soft: oklch(94% 0.035 160);
+    --color-ok-rule: oklch(76% 0.065 160);
+    --color-ok-ink: oklch(26% 0.075 162);
+    --color-warn: oklch(46% 0.11 72);
+    --color-warn-soft: oklch(95% 0.038 82);
+    --color-warn-rule: oklch(78% 0.07 76);
+    --color-warn-ink: oklch(30% 0.085 68);
+    --color-danger: oklch(45% 0.135 28);
+    --color-danger-soft: oklch(95% 0.03 30);
+    --color-danger-rule: oklch(77% 0.075 28);
+    --color-danger-ink: oklch(30% 0.105 26);
+  }
   aside,
   .no-print {
     display: none !important;
@@ -396,6 +422,7 @@
   }
   body {
     background: var(--color-print-paper) !important;
+    color: var(--color-ink) !important;
     background-image: none !important;
   }
 }

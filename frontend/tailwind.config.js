@@ -17,6 +17,8 @@ export default {
         accent: 'var(--color-accent)',
         'accent-deep': 'var(--color-accent-deep)',
         'accent-soft': 'var(--color-accent-soft)',
+        'accent-soft-ink': 'var(--color-accent-soft-ink)',
+        'accent-soft-rule': 'var(--color-accent-soft-rule)',
         'accent-ink': 'var(--color-accent-ink)',
         focus: 'var(--color-focus)',
         brand: {

@@ -9,6 +9,7 @@ type AppSettings struct {
 	WaClassTemplate            string `json:"waClassTemplate"`
 	WaAskRequestTemplate       string `json:"waAskRequestTemplate"`
 	BackupDir                  string `json:"backupDir"`
+	Theme                      string `json:"theme"`
 }
 
 // Subject represents a taught academic subject (e.g., PK, PM, PPU).

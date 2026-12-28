@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { getAppAPI } from '../api/client'
+import { THEME_OPTIONS, applyTheme, normalizeThemeId, readStoredTheme, type ThemeId } from '../themes'
 import type { AppSettings, AppUpdateInfo, AppUpdateProgress, AuditLog } from '../types'
 import { SegmentedTabs } from '../components/SegmentedTabs'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -35,8 +36,10 @@ function formatPublishedDate(iso: string): string {
 
 export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }: SettingsPageProps = {}) {
   const baseId = useId()
-  const [settingsTab, setSettingsTab] = useState<'rules' | 'backup' | 'audit'>('rules')
+  const [settingsTab, setSettingsTab] = useState<'rules' | 'appearance' | 'backup' | 'audit'>('rules')
+  const [activeTheme, setActiveTheme] = useState<ThemeId>(() => readStoredTheme())
   const [cfg, setCfg] = useState<AppSettings | null>(null)
+  const [savingTheme, setSavingTheme] = useState(false)
   const [dbPath, setDbPath] = useState('')
   const [appVersion, setAppVersion] = useState('')
   const [logs, setLogs] = useState<AuditLog[]>([])
@@ -78,6 +81,9 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
         api.GetAppVersion().catch(() => '')
       ])
       setCfg(settings)
+      const resolvedTheme = normalizeThemeId(settings.theme)
+      setActiveTheme(resolvedTheme)
+      applyTheme(resolvedTheme)
       setDbPath(path)
       setLogs(audit || [])
       if (version) setAppVersion(version)
@@ -188,6 +194,31 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
     }
   }
 
+  const handleSelectTheme = async (nextTheme: ThemeId) => {
+    setError('')
+    setNotice('')
+    setActiveTheme(nextTheme)
+    applyTheme(nextTheme)
+    const chosen = THEME_OPTIONS.find((t) => t.id === nextTheme)
+    if (!cfg) {
+      setNotice(`Tema ${chosen?.name ?? nextTheme} diterapkan.`)
+      return
+    }
+    const nextCfg: AppSettings = { ...cfg, theme: nextTheme }
+    setCfg(nextCfg)
+    setSavingTheme(true)
+    try {
+      await getAppAPI().SaveSettings(nextCfg)
+      setNotice(
+        `Tema ${chosen?.name ?? nextTheme} aktif (${chosen?.fontsLabel ?? ''}) dan disimpan ke database lokal.`
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menyimpan pilihan tema.')
+    } finally {
+      setSavingTheme(false)
+    }
+  }
+
   const handleResetTemplates = () => {
     if (!cfg) return
     setCfg({
@@ -291,6 +322,7 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
         onChange={setSettingsTab}
         tabs={[
           { id: 'rules', label: 'Aturan & Template WA' },
+          { id: 'appearance', label: 'Tampilan' },
           {
             id: 'backup',
             label: 'Backup & Pembaruan',
@@ -438,6 +470,137 @@ export function SettingsPage({ updateInfo: propUpdateInfo, onUpdateInfoChange }:
                 Pengaturan operasional tidak tersedia. Coba muat ulang halaman ini.
               </section>
             ))}
+
+          {settingsTab === 'appearance' && (
+            <section className="surface-panel space-y-5 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-ink">Tema &amp; Tipografi</h2>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Pilih salah satu tema Hallmark kurasi. Warna permukaan, tombol, dan paket font lokal akan langsung berganti secara offline.
+                  </p>
+                </div>
+                {savingTheme && (
+                  <span role="status" aria-live="polite" className="text-xs text-muted">
+                    Menyimpan…
+                  </span>
+                )}
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Pilih tema tampilan aplikasi"
+                className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                {THEME_OPTIONS.map((option) => {
+                  const selected = activeTheme === option.id
+                  const p = option.preview
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => void handleSelectTheme(option.id)}
+                      className={`group flex flex-col gap-3 rounded-card border p-3.5 text-left transition-colors duration-[var(--dur-micro)] ease-[var(--ease-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:translate-y-[1px] ${
+                        selected
+                          ? 'border-accent bg-accent-soft/45'
+                          : 'border-rule bg-surface hover:border-rule-strong hover:bg-paper-2'
+                      }`}
+                    >
+                      <div
+                        className="w-full overflow-hidden rounded-input border p-2.5"
+                        style={{
+                          backgroundColor: p.paper,
+                          borderColor: p.rule
+                        }}
+                        aria-hidden="true"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="truncate text-xs font-semibold"
+                            style={{ color: p.ink, fontFamily: option.displayFont }}
+                          >
+                            Jadwal 08:30
+                          </span>
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: p.accent,
+                              color: p.accentInk,
+                              fontFamily: option.bodyFont
+                            }}
+                          >
+                            Simpan
+                          </span>
+                        </div>
+                        <div
+                          className="mt-2 flex items-center justify-between rounded border px-2 py-1.5"
+                          style={{
+                            backgroundColor: p.surface,
+                            borderColor: p.rule
+                          }}
+                        >
+                          <span
+                            className="text-[11px]"
+                            style={{ color: p.muted, fontFamily: option.monoFont }}
+                          >
+                            UTBK-1 · PK
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: p.ok }}
+                            />
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: p.warn }}
+                            />
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: p.danger }}
+                            />
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="truncate text-sm font-semibold text-ink"
+                            style={{ fontFamily: option.displayFont }}
+                          >
+                            {option.name}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="rounded-pill border border-rule bg-paper-2 px-2 py-0.5 text-[11px] text-muted">
+                              {option.mode}
+                            </span>
+                            {selected && (
+                              <span className="rounded-pill bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-ink">
+                                Aktif
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-xs leading-relaxed text-ink-2">{option.summary}</p>
+                        <p
+                          className="truncate text-[11px] text-muted"
+                          style={{ fontFamily: option.monoFont }}
+                        >
+                          {option.fontsLabel}
+                        </p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <p className="border-t border-rule pt-3 text-xs text-muted">
+                Seluruh font sudah dibundel lokal agar tetap berjalan 100% offline. Mode cetak jadwal tetap menggunakan latar putih terang agar hemat tinta.
+              </p>
+            </section>
+          )}
 
           {settingsTab === 'backup' && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

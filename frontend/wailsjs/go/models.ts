@@ -8,6 +8,7 @@ export namespace models {
 	    waClassTemplate: string;
 	    waAskRequestTemplate: string;
 	    backupDir: string;
+	    theme: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -22,6 +23,7 @@ export namespace models {
 	        this.waClassTemplate = source["waClassTemplate"];
 	        this.waAskRequestTemplate = source["waAskRequestTemplate"];
 	        this.backupDir = source["backupDir"];
+	        this.theme = source["theme"];
 	    }
 	}
 	export class AppUpdateInfo {
